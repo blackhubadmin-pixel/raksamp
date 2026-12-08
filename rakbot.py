@@ -274,7 +274,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     account = json.loads(profile.read_text())
     status = profile.with_name("status.json")
     stopping = False
-    story = StoryPilot(enabled=(mode == "existing"))
+    story = StoryPilot(enabled=(mode in ("existing", "auto")))
     request = status.with_name("spawn_request.json")
     control_request = status.with_name("control_request.json")
     repeat_request = status.with_name("repeat_request.json")
@@ -639,8 +639,6 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             action = job["action"]
             value = job.get("value")
             if action in ("story_start", "story_stop"):
-                if mode != "existing":
-                    raise ValueError("Начальные квесты доступны в режиме существующего аккаунта")
                 if action == "story_start":
                     story.resume()
                 else:
@@ -793,14 +791,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         tmp = status.with_suffix(".tmp")
         with lock:
             details = {"state": state, "failure": last_failure, "spawn_options": spawn_options,
-                       "tutorial": ("skip_error" if tutorial_skip_error else
-                                    "confirmation_sent" if tutorial_confirmation_sent else
-                                    "confirmation_failed" if tutorial_confirmation_attempted else
-                                    "skip_attempted" if tutorial_skip_attempted else "waiting_quest")
-                                   if tutorial_seen and mode == "auto" else None,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events), "client_version": client_version,
-                       "story": story.status if mode == "existing" else None,
+                       "story": story.status,
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
                        "inventory": inventory, "players_view": players_view, "control_result": control_result,
                        "interface_events": list(interface_events),
@@ -895,37 +888,16 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                         with lock:
                             note("Выбор спавна отклонён: ID не подтверждён меню")
                 auth_state = bot.session.registration.status()["state"]
-                with lock:
-                    send_stopq = (mode == "auto" and tutorial_quest_active
-                                  and not tutorial_skip_attempted
-                                  and auth_state in ("submitted", "authenticated"))
-                    if send_stopq:
-                        tutorial_skip_attempted = True
-                if send_stopq:
-                    try:
-                        bot.api.sendchat("/stopq")
-                        with lock:
-                            note("Пролог: команда /stopq передана движку; результат не подтверждён")
-                    except Exception as exc:
-                        with lock:
-                            tutorial_skip_error = True
-                            note("Пролог: ошибка отправки /stopq (" + type(exc).__name__ + ")")
-                if (mode == "auto" and tutorial_skip_attempted and not tutorial_skip_error
-                        and not tutorial_confirmation_attempted
-                        and auth_state in ("submitted", "authenticated")):
-                    dialog = bot.api.GetDialog()
-                    if is_tutorial_confirmation(dialog):
-                        tutorial_confirmation_attempted = True
-                        try:
-                            tutorial_confirmation_sent = bool(bot.api.SendDialogResponse(r=1, i=""))
-                            with lock:
-                                note("Пролог: подтверждение «Прекратить» передано движку"
-                                     if tutorial_confirmation_sent else "Пролог: подтверждение не отправлено")
-                        except Exception as exc:
-                            with lock:
-                                note("Пролог: ошибка подтверждения (" + type(exc).__name__ + ")")
                 execute_control(bot.api, auth_state)
-                if mode == "existing" and auth_state == "authenticated" and story.enabled:
+                # New registrations may remain "submitted" in the engine.
+                # In that case require the actual first quest event from the server
+                # before starting story actions; submission alone is insufficient.
+                with lock:
+                    first_quest_received = tutorial_quest_active
+                story_ready = (auth_state == "authenticated" or
+                               (mode == "auto" and auth_state == "submitted"
+                                and (first_quest_received or story.active)))
+                if story_ready and story.enabled:
                     with lock:
                         task_snapshot = screen.get("Задание")
                         checkpoint_snapshot = tuple(checkpoint) if checkpoint else None

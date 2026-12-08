@@ -1,5 +1,6 @@
 """Run one pinned PyRakBR client as an independent child process."""
 import json
+import math
 import os
 import re
 import secrets
@@ -18,53 +19,6 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
-BUILD = "hud-4"
-
-
-def valid_repeat_text(text):
-    return isinstance(text, str) and 1 <= len(text) <= 120 and bool(text.strip()) and not text.lstrip().startswith("/") and all(ch.isprintable() for ch in text)
-
-
-def quest_words(value):
-    return re.sub(r"\{[0-9a-fA-F]{6,8}\}", "", str(value or "")).casefold().replace("ё", "е").strip()
-
-
-def registration_skin_pool(gender):
-    # Candidate starter IDs; override with the server's confirmed starter list.
-    defaults = "78,79" if gender == 0 else "77,75"
-    name = "BOT_STARTER_SKINS_MALE" if gender == 0 else "BOT_STARTER_SKINS_FEMALE"
-    raw = os.environ.get(name, defaults)
-    ids = tuple(dict.fromkeys(int(item.strip()) for item in raw.split(",") if item.strip()))
-    if not ids or any(item < 0 or item > 65535 for item in ids):
-        raise ValueError(f"Invalid {name}")
-    return ids
-
-
-def stop_quest_row(title, info, style, button1):
-    if quest_words(title) != "управление заданием" or style not in (2, 4, 5) or quest_words(button1) != "выбрать":
-        return None
-    rows = str(info or "").replace("\r\n", "\n").split("\n")
-    if style == 5:
-        rows = rows[1:]
-    for index, row in enumerate(rows):
-        label = re.sub(r"^\d+[.)]\s*", "", quest_words(row.split("\t", 1)[0]))
-        if label == "прекратить прохождение":
-            return index
-    return None
-
-
-def is_uncle_slava(value):
-    return bool(re.search(r"\bдяд(?:я|и|е|ю|ей)\s+слав(?:а|ы|е|у|ой)\b", quest_words(value)))
-
-
-def quest_exit_label(value):
-    label = quest_words(value)
-    return bool(re.search(r"(?:хочу|желаю)\s+(?:выйти|прервать|отменить|остановить|прекратить)|(?:выйти|выход|прервать|отменить|остановить|прекратить|покинуть)\s+(?:из\s+)?(?:квест|задани|прохождени)", label)) or label in ("выйти", "выход", "прервать", "отменить", "остановить", "отказаться")
-
-
-def quest_confirm_context(value):
-    label = quest_words(value)
-    return bool(re.search(r"квест|задани|дяд[яеию]\s+слав", label)) and bool(re.search(r"отмен|прерва|останов|прекрат|выход|выйти|отказ|покин", label))
 
 
 def prepare_engine():
@@ -128,9 +82,9 @@ def launch(ip, port, nick, mode, password=None):
     profile = get_profile(ip, port, nick, password)
     status = profile.with_name("status.json")
     status.unlink(missing_ok=True)
+    status.with_name("state.json").unlink(missing_ok=True)
     status.with_name("spawn_request.json").unlink(missing_ok=True)
-    status.with_name("repeat_request.json").unlink(missing_ok=True)
-    status.with_name("repeat_request.processing").unlink(missing_ok=True)
+    status.with_name("control_request.json").unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if k not in {"BOT_TOKEN", "BOT_OWNER_ID"}}
     process = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), str(profile), mode],
@@ -140,37 +94,71 @@ def launch(ip, port, nick, mode, password=None):
     return process, status
 
 
+def is_tutorial_confirmation(dialog):
+    if not isinstance(dialog, dict) or dialog.get("dialog_id") in (None, -1, 65535):
+        return False
+
+    def normalize(value):
+        return " ".join(re.sub(r"\{[0-9A-Fa-f]{6,8}\}", "", str(value or "")).casefold().split())
+
+    return (
+        normalize(dialog.get("dialog_title")) == "прекратить обучение?"
+        and normalize(dialog.get("dialog_button1")) == "прекратить"
+        and normalize(dialog.get("dialog_button2")) == "вернуться в обучение"
+        and "прекратить обучение" in normalize(dialog.get("dialog_info"))
+    )
+
+
 def worker(profile, mode):
     sys.path.insert(0, str(ENGINE))
     from bot import Bot
-    from logic.registration import RegistrationConfig
+    from core import logger
     from logic.json_ui import JsonUIConfig
+    from logic.registration import RegistrationConfig
     from logic.events import emitter
     from samp.interfaces import InterfaceID
     from samp.sync import PlayerSyncScheduler
+
+    # Console output is discarded by the parent; keep structured diagnostics instead.
+    logger.configure(info=False, debug=False, packet=False, event=False,
+                     chat=False, dialog=False, gametext=False)
+
+    class HeadlessBot(Bot):
+        def _start_window_title_updater(self):
+            pass
 
     account = json.loads(profile.read_text())
     status = profile.with_name("status.json")
     stopping = False
     request = status.with_name("spawn_request.json")
-    repeat_request = status.with_name("repeat_request.json")
-    repeat = None
-    quest = {"registered": False, "submitted_at": None, "seen": False,
-             "response": None, "state": "",
-             "uncle_seen": False, "hud_active": False,
-             "quest_ui_at": None, "quest_ui_exit_at": None, "finished": False,
-             "cinematic_at": None, "cinematic_count": 0}
+    control_request = status.with_name("control_request.json")
     events = deque(maxlen=12)
     lock = Lock()
     spawn_options = None
     spawn_queued = False
     server_position = None
     auth_block = None
+    network_failure = None
+    last_failure = None
     screen = {}
     buttons = {}
     textdraws = {}
     recent_text = deque(maxlen=30)
     unknown_ui = deque(maxlen=15)
+    interface_events = deque(maxlen=20)
+    tutorial_seen = False
+    tutorial_quest_active = False
+    tutorial_skip_attempted = False
+    tutorial_skip_error = False
+    tutorial_confirmation_attempted = False
+    tutorial_confirmation_sent = False
+    npc_keys = set()
+    frozen = None
+    checkpoint = None
+    inventory = None
+    players_view = None
+    control_result = None
+    character = None
 
     def clean(value):
         return str(value or "").replace(account["password"], "[скрыто]")[:1800]
@@ -199,12 +187,6 @@ def worker(profile, mode):
     def on_chat(api, message):
         with lock:
             recent_text.append("Чат: " + clean(message))
-            if re.search(r"прохождение\s+пролога\s+прекращено", quest_words(message)):
-                quest["finished"] = True
-                quest["response"] = None
-                quest["hud_active"] = False
-                quest["state"] = "Сервер подтвердил отмену пролога"
-                note(quest["state"])
 
     @emitter.on("OnGameText", sync=True)
     def on_game_text(api, style, duration, text):
@@ -214,26 +196,6 @@ def worker(profile, mode):
     @emitter.on("onShowDialog", sync=True)
     def on_dialog(api, dialog_id, style, title, info, button1, button2):
         set_screen("Диалог", f"{title or ''}\n{info or ''}", (button1, button2))
-        with lock:
-            quest["response"] = None
-            if quest["finished"]:
-                return
-            row = stop_quest_row(title, info, style, button1)
-            recent_registration = quest["submitted_at"] is not None and time.monotonic() - quest["submitted_at"] <= 180
-            if row is not None and (quest["uncle_seen"] or recent_registration):
-                quest["response"] = ("list", row)
-                quest["state"] = "Найден пункт «Прекратить прохождение»"
-                note("Меню управления заданием: выбран пункт прекращения, не перезапуск")
-                return
-            if quest["quest_ui_exit_at"] is None or time.monotonic() - quest["quest_ui_exit_at"] > 30:
-                return
-            context = f"{title or ''}\n{info or ''}"
-            if not quest_confirm_context(context):
-                return
-            for index, label in ((1, button1), (0, button2)):
-                if quest_exit_label(label) or quest_words(label) in ("да", "подтвердить", "согласен", "да, хочу", "да, выйти"):
-                    quest["response"] = ("dialog", index)
-                    break
 
     @emitter.on("OnShowTextDraw", sync=True)
     def on_textdraw(api, textdraw_id, info):
@@ -257,17 +219,12 @@ def worker(profile, mode):
                   for item in choices if isinstance(item, dict)]
         set_screen("NPC", f"{name}\n{text}", labels)
         with lock:
-            if is_uncle_slava(name) or is_uncle_slava(text):
-                quest["uncle_seen"] = True
-                note("Распознан диалог Дяди Славы (интерфейс 63)")
+            npc_keys.clear()
+            npc_keys.update(item["key"] for item in choices if isinstance(item, dict) and type(item.get("key")) is int)
 
     @emitter.on("onDialogNPC", sync=True)
     def on_npc_line(api, duration, text, origin):
         set_screen("Реплика NPC", text)
-        with lock:
-            if is_uncle_slava(text):
-                quest["uncle_seen"] = True
-                note("Распознана реплика Дяди Славы (интерфейс 114)")
 
     @emitter.on("onNotification", sync=True)
     def on_notification(api, text, button, has_button):
@@ -277,22 +234,68 @@ def worker(profile, mode):
     def on_call_notification(api, header, text, button, notification_type):
         set_screen("Боковое уведомление", f"{header}\n{text}", (button,))
 
+    @emitter.on("OnFreeze", sync=True)
+    def on_freeze(api, value):
+        nonlocal frozen
+        with lock:
+            frozen = bool(value)
+
+    @emitter.on("OnSetCheckpoint", sync=True)
+    def on_checkpoint(api, x, y, z, radius):
+        nonlocal checkpoint
+        with lock:
+            checkpoint = [x, y, z, radius]
+
+    @emitter.on("OnDisableCheckpoint", sync=True)
+    def on_checkpoint_off(api):
+        nonlocal checkpoint
+        with lock:
+            checkpoint = None
+
+    @emitter.on("OnOpenInventory", sync=True)
+    def on_inventory(api, items, skin):
+        nonlocal inventory
+        with lock:
+            inventory = clean(json.dumps(items, ensure_ascii=False))
+
+    @emitter.on("OnCoordMoveEnd", sync=True)
+    def on_move_end(api, movement, state):
+        with lock:
+            note("Движение завершено: " + clean(state))
+
     @emitter.on("onQuestTask", sync=True)
     def on_quest(api, text):
+        nonlocal tutorial_seen, tutorial_quest_active
         set_screen("Задание", text)
         with lock:
-            recent_registration = quest["submitted_at"] is not None and time.monotonic() - quest["submitted_at"] <= 180
-            if is_uncle_slava(text):
-                quest["uncle_seen"] = True
-            if not quest["finished"] and (quest["uncle_seen"] or recent_registration):
-                quest["seen"] = True
-                quest["hud_active"] = True
-                if quest["quest_ui_at"] is None:
-                    quest["quest_ui_at"] = time.monotonic()
-                    note("Получен HUD пролога (интерфейс 39): " + clean(text)[:180])
+            tutorial_quest_active = " ".join(str(text).casefold().split()) == "подойти к дяде славе"
+            if tutorial_quest_active:
+                tutorial_seen = True
+
+    def safe_interface_value(value, depth=0):
+        if depth > 12:
+            return "[ограничение вложенности]"
+        if isinstance(value, dict):
+            return {
+                str(key).replace(account["password"], "[скрыто]"): (
+                    "[скрыто]" if str(key).casefold() in
+                    {"password", "pass", "token", "email", "secret", "auth", "authorization", "pwd", "p"}
+                    else safe_interface_value(item, depth + 1)
+                )
+                for key, item in list(value.items())[:100]
+            }
+        if isinstance(value, list):
+            return [safe_interface_value(item, depth + 1) for item in value[:100]]
+        if isinstance(value, str):
+            return value.replace(account["password"], "[скрыто]")[:1800]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if str(value) == account["password"]:
+                return "[скрыто]"
+        return value
 
     @emitter.on("onReceiveJSON", sync=True)
     def on_ui(api, interface_id, data):
+        nonlocal tutorial_quest_active
         if interface_id == InterfaceID.AUTH or not isinstance(data, dict):
             return
         names = {InterfaceID.NPC_DIALOG: "NPC", InterfaceID.DIALOG_NPC: "Реплика NPC",
@@ -300,17 +303,23 @@ def worker(profile, mode):
                  InterfaceID.QUEST_TASK: "Задание", InterfaceID.CINEMATIC: "Катсцена",
                  InterfaceID.DIALOG_MENU: "Диалог"}
         with lock:
+            if interface_id in (InterfaceID.QUEST_TASK, InterfaceID.CINEMATIC,
+                                InterfaceID.DIALOG_MENU, InterfaceID.NPC_DIALOG,
+                                InterfaceID.DIALOG_NPC):
+                payload = json.dumps(safe_interface_value(data), ensure_ascii=False, separators=(",", ":"))
+                if len(payload) > 2400:
+                    payload = payload[:2400] + " … [сокращено]"
+                event = {"id": interface_id, "name": names[interface_id], "json": payload}
+                if not interface_events or any(interface_events[-1][key] != value for key, value in event.items()):
+                    event["time"] = time.strftime("%H:%M:%S", time.gmtime())
+                    interface_events.append(event)
             if data.get("c") == 1 and data.get("o") != 1 and interface_id in names:
                 if interface_id == InterfaceID.QUEST_TASK:
-                    quest["hud_active"] = False
-                    note("Сервер закрыл HUD задания (39)")
+                    tutorial_quest_active = False
+                if interface_id == InterfaceID.NPC_DIALOG:
+                    npc_keys.clear()
                 screen.pop(names[interface_id], None)
                 buttons.pop(names[interface_id], None)
-            if interface_id == InterfaceID.QUEST_TASK:
-                fields = {k: v for k, v in data.items() if k in ("o", "c", "m", "t", "mt", "ma", "mc", "f") and type(v) in (int, float, bool)}
-                unknown_ui.append("HUD 39: " + json.dumps(fields, ensure_ascii=False))
-            if interface_id == InterfaceID.DIALOG_MENU:
-                note("Получен JSON интерфейса диалога (10)")
             if interface_id not in names or interface_id in (InterfaceID.CINEMATIC, InterfaceID.DIALOG_MENU):
                 values = strings(data)
                 if values:
@@ -318,6 +327,43 @@ def worker(profile, mode):
 
     def note(message):
         events.append(message)
+
+    def record_failure(code, stage, reason):
+        nonlocal network_failure, last_failure
+        with lock:
+            network_failure = code
+            last_failure = {"code": code, "stage": clean(stage), "reason": clean(reason)}
+            note(f"{code}: {last_failure['stage']} — {last_failure['reason']}")
+
+    @emitter.on("onHandshakeFailed", sync=True)
+    def on_handshake_failed(api, stage, reason, ip, port):
+        if stage == "transport":
+            code = "transport_error"
+        elif stage == "invalid_password":
+            code = "connection_rejected"
+        elif str(reason).lower().startswith("no "):
+            code = "handshake_timeout"
+        else:
+            code = "connection_failed"
+        record_failure(code, stage, reason)
+
+    @emitter.on("onKick", sync=True)
+    def on_kick(api, reason_code):
+        reasons = {1: "Несовместимая версия", 2: "Ник уже подключён",
+                   3: "Несовместимая версия мода", 4: "Нет свободных слотов"}
+        record_failure("connection_rejected", "CONNECTION_REJECTED",
+                       f"{reason_code}: {reasons.get(reason_code, 'Неизвестный код отказа')}")
+
+    @emitter.on("onServerTimeout", sync=True)
+    def on_server_timeout(api, elapsed, timeout):
+        record_failure("server_timeout", "receive", f"Нет пакетов {elapsed:.1f} с (лимит {timeout:.1f} с)")
+
+    @emitter.on("onconnect", sync=True)
+    def on_connected(api):
+        nonlocal network_failure
+        with lock:
+            network_failure = None
+            note("INIT_GAME получен: сетевое соединение установлено")
 
     @emitter.on("onReceiveJSON", key=InterfaceID.SPAWN_SELECT, sync=True)
     def on_spawn_menu(api, interface_id, data):
@@ -351,39 +397,35 @@ def worker(profile, mode):
     def on_registration(api, state):
         with lock:
             note("Авторизация: " + str(state))
-            if mode == "auto" and state == "registering":
-                quest["registered"] = True
-            if quest["registered"] and state == "submitted":
-                quest["submitted_at"] = time.monotonic()
-                quest["state"] = "Ожидается начало квеста"
 
     @emitter.on("onCinematic", sync=True)
     def on_cinematic(api, name):
+        nonlocal tutorial_seen
         with lock:
+            if str(name).casefold().startswith("cin_ftue"):
+                tutorial_seen = True
             screen["Катсцена"] = clean(name) or "(без названия)"
-            quest["cinematic_at"] = time.monotonic()
-            quest["cinematic_count"] += 1
-            note(f"Катсцена #{quest['cinematic_count']} получена; автоматический пропуск движком включён")
+            note("Получена катсцена")
 
-    @emitter.on("onSendJSON", sync=True)
-    def on_send_ui(api, interface_id, data):
-        if interface_id == InterfaceID.CINEMATIC and isinstance(data, dict) and data.get("t") == 1:
-            with lock:
-                note("Отправлен запрос пропуска катсцены (76)")
-
-    @emitter.on("onDisconnect", sync=True)
+    @emitter.on("disconnect", sync=True)
     def on_disconnect(api):
-        nonlocal spawn_options, spawn_queued, server_position, repeat
+        nonlocal spawn_options, spawn_queued, server_position, network_failure, last_failure
+        nonlocal tutorial_seen, tutorial_quest_active, tutorial_skip_attempted, tutorial_skip_error
+        nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
+        nonlocal frozen, checkpoint, inventory, character, control_result, players_view
         with lock:
-            repeat = None
-            repeat_request.unlink(missing_ok=True)
-            quest["response"] = None
-            quest["uncle_seen"] = False
-            quest["hud_active"] = False
-            quest["quest_ui_at"] = None
-            quest["quest_ui_exit_at"] = None
-            quest["cinematic_at"] = None
-            quest["cinematic_count"] = 0
+            frozen = checkpoint = inventory = character = control_result = players_view = None
+            npc_keys.clear()
+            tutorial_seen = False
+            tutorial_quest_active = False
+            tutorial_skip_attempted = False
+            tutorial_skip_error = False
+            tutorial_confirmation_attempted = False
+            tutorial_confirmation_sent = False
+            if network_failure is None:
+                network_failure = "disconnected"
+                last_failure = {"code": "disconnected", "stage": "receive",
+                                "reason": "Получено уведомление сервера об отключении"}
             spawn_options = None
             spawn_queued = False
             server_position = None
@@ -401,45 +443,141 @@ def worker(profile, mode):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    def execute_control(api, auth_state):
+        nonlocal control_result, players_view
+        if not control_request.exists():
+            return
+        try:
+            job = json.loads(control_request.read_text())
+        except (OSError, ValueError):
+            return
+        finally:
+            control_request.unlink(missing_ok=True)
+        try:
+            if time.time() - job["time"] > 15:
+                raise ValueError("Запрос устарел")
+            if auth_state not in ("authenticated", "submitted"):
+                raise ValueError("Авторизация ещё не завершена")
+            action = job["action"]
+            value = job.get("value")
+            if action == "chat":
+                if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 240:
+                    raise ValueError("Некорректный текст")
+                api.sendchat(value)
+                result = "Сообщение передано движку"
+            elif action == "walk":
+                if not isinstance(value, list) or len(value) != 3 or not all(type(v) in (float, int) and math.isfinite(v) for v in value):
+                    raise ValueError("Некорректные координаты")
+                with lock:
+                    blocked = frozen
+                if blocked is True:
+                    raise ValueError("Сервер заблокировал управление")
+                if api.getbotsyncstate() != "onfoot":
+                    raise ValueError("Персонаж не пешком")
+                movement_id = api.MoveToCoord(*value, mode="walk", stop_on_dialog=True)
+                result = f"Движение запущено: ID {movement_id}"
+            elif action == "halt":
+                result = "Движение остановлено" if api.StopMoveToCoord() else "Нет активного движения"
+            elif action == "players":
+                names = api.getallplayers()
+                nearby = api.getplayers()
+                with lock:
+                    players_view = clean(f"Известно игроков: {len(names)}. В зоне стрима: {len(nearby)}.\n"
+                                         + "\n".join(f"{pid}: {player.name}" for pid, player in list(nearby.items())[:30]))
+                result = "Список игроков обновлён"
+            elif action == "inventory":
+                if not api.open_inventory():
+                    raise ValueError("Инвентарь не запрошен")
+                result = "Инвентарь запрошен; обновите просмотр"
+            elif action == "npc":
+                with lock:
+                    offered = type(value) is int and value in npc_keys
+                if not offered:
+                    raise ValueError("NPC не предлагает эту кнопку")
+                api.send_npc_dialog_response(value)
+                result = "Ответ NPC передан движку"
+            elif action == "textdraw":
+                with lock:
+                    offered = type(value) is int and value in textdraws and textdraws[value][1]
+                if not offered:
+                    raise ValueError("TextDraw не доступен для выбора")
+                api.sendClickTextdraw(value)
+                result = "Нажатие передано движку"
+            elif action == "dialog":
+                dialog = api.GetDialog()
+                if not dialog or dialog.get("dialog_id") in (None, -1, 65535) or dialog.get("dialog_id") != job.get("dialog_id") or dialog.get("updated_at") != job.get("dialog_updated"):
+                    raise ValueError("Диалог изменился или закрыт")
+                style = dialog.get("dialog_style")
+                if value == -1:
+                    sent = api.SendDialogResponse(r=0, i="")
+                elif style in (2, 4, 5) and type(value) is int and value >= 0:
+                    sent = api.SendDialogResponse(r=1, l=value)
+                elif style == 0 and value == 0:
+                    sent = api.SendDialogResponse(r=1, i="")
+                else:
+                    raise ValueError("Этот тип ответа не поддержан")
+                result = "Ответ диалогу передан движку" if sent else "Ответ не отправлен"
+            else:
+                raise ValueError("Неизвестное действие")
+        except Exception as exc:
+            result = "Действие не выполнено: " + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+        with lock:
+            control_result = clean(result)
+            note(control_result)
+
+    last_report = None
+    last_state = None
+    last_snapshot_at = 0.0
+    state_path = status.with_name("state.json")
+
     def report(state):
+        nonlocal last_report, last_state, last_snapshot_at
+        now = time.monotonic()
+        changed = state != last_state
+        if changed:
+            state_tmp = state_path.with_suffix(".tmp")
+            state_tmp.write_text(json.dumps({"state": state}, separators=(",", ":")))
+            state_tmp.replace(state_path)
+            last_state = state
+        elif now - last_snapshot_at < 3.0:
+            return
+        last_snapshot_at = now
         tmp = status.with_suffix(".tmp")
         with lock:
-            details = {"state": state, "spawn_options": spawn_options,
+            details = {"state": state, "failure": last_failure, "spawn_options": spawn_options,
+                       "tutorial": ("skip_error" if tutorial_skip_error else
+                                    "confirmation_sent" if tutorial_confirmation_sent else
+                                    "confirmation_failed" if tutorial_confirmation_attempted else
+                                    "skip_attempted" if tutorial_skip_attempted else "waiting_quest")
+                                   if tutorial_seen and mode == "auto" else None,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events),
-                       "build": BUILD,
-                       "engine_error": engine_error,
-                       "quest_cancel": quest["state"],
-                       "repeat_active": repeat is not None,
-                       "repeat_remaining": repeat["remaining"] if repeat else 0,
+                       "character": character, "frozen": frozen, "checkpoint": checkpoint,
+                       "inventory": inventory, "players_view": players_view, "control_result": control_result,
+                       "interface_events": list(interface_events),
                        "screen_text": [f"{key}: {value}" for key, value in screen.items() if value]
                            + [f"TextDraw {key}: {value[0]}" for key, value in list(textdraws.items())[:100] if value[0]]
                            + list(recent_text) + list(unknown_ui),
                        "screen_buttons": [f"{key}: {label}" for key, labels in buttons.items() for label in labels]
                            + [f"TextDraw {key}: {value[0] or '(без названия)'}" for key, value in list(textdraws.items())[:100] if value[1]]
                            + [f"Спавн: {item}" for item in (spawn_options or [])[:50] if type(item) is int]}
-        tmp.write_text(json.dumps(details, ensure_ascii=False))
+        payload = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+        if payload == last_report:
+            return
+        tmp.write_text(payload)
         tmp.replace(status)
+        last_report = payload
 
     bot = None
-    phase = "configuration"
-    engine_error = None
     try:
         report("connecting")
-        gender = secrets.randbelow(2) if mode == "auto" else 0
-        skin = secrets.choice(registration_skin_pool(gender)) if mode == "auto" else 78
-        if mode == "auto":
-            with lock:
-                note(f"Выбран пол: {gender}; стартовый скин: {skin}")
-        phase = "engine constructor"
-        bot = Bot(
+        bot = HeadlessBot(
             account["ip"], account["port"], account["nick"],
             sync_scheduler=PlayerSyncScheduler(), fps=50,
+            json_ui=JsonUIConfig(console_output=False),
             registration=RegistrationConfig(
-                enabled=True, auto_login=(mode == "existing"), password=account["password"],
-                gender=gender, skin=skin
+                enabled=True, auto_login=(mode == "existing"), password=account["password"]
             ),
-            json_ui=JsonUIConfig(auto_close_cinematic=True),
         )
         original_handle = bot.session.registration.handle
 
@@ -461,18 +599,19 @@ def worker(profile, mode):
                 original_handle(packet)
 
         bot.session.registration.handle = handle_auth
-        phase = "connect"
-        if not bot.connect():
+        if not bot.api.connect():
             if not (bot.session.is_reconnecting() or bot.session.is_handshake_recovery_pending()):
-                report("connection_failed")
+                report(network_failure or "connection_failed")
                 return 1
-        phase = "game loop"
         while not stopping:
             if auth_block is not None:
                 report(auth_block)
                 return 1
             if bot.session.is_reconnecting():
                 report("connecting")
+            elif network_failure is not None:
+                report(network_failure)
+                return 1
             elif bot.api.is_connected():
                 if request.exists():
                     try:
@@ -490,75 +629,48 @@ def worker(profile, mode):
                     else:
                         with lock:
                             note("Выбор спавна отклонён: ID не подтверждён меню")
-                state = bot.session.registration.status()["state"]
-                now = time.monotonic()
+                auth_state = bot.session.registration.status()["state"]
                 with lock:
-                    cinematic_ready = quest["cinematic_at"] is None or now - quest["cinematic_at"] >= 2
-                    try_quest_exit = (not quest["finished"] and state in ("submitted", "authenticated")
-                                      and quest["hud_active"] and quest["quest_ui_at"] is not None
-                                      and quest["quest_ui_exit_at"] is None
-                                      and quest["response"] is None and cinematic_ready)
-                    if try_quest_exit:
-                        quest["quest_ui_exit_at"] = now
-                        quest["state"] = "Запрошен выход из HUD"
-                    response = quest["response"]
-                    quest["response"] = None
-                    if response is None and quest["quest_ui_exit_at"] is not None and now - quest["quest_ui_exit_at"] > 30 and quest["state"] == "Запрошен выход из HUD":
-                        quest["state"] = "После запроса HUD диалог не получен или не распознан"
-                        note(quest["state"])
-                if try_quest_exit:
-                    # Generic close request: the specific HUD exit action is not documented by PyRakBR.
-                    sent = bot.api.close_interface(InterfaceID.QUEST_TASK)
-                    with lock:
-                        note("HUD 39: запрос закрытия " + ("в очереди" if sent else "не отправлен"))
-                if response is not None:
-                    kind, value = response
+                    send_stopq = (mode == "auto" and tutorial_quest_active
+                                  and not tutorial_skip_attempted
+                                  and auth_state in ("submitted", "authenticated"))
+                    if send_stopq:
+                        tutorial_skip_attempted = True
+                if send_stopq:
                     try:
-                        if kind == "npc":
-                            bot.api.send_npc_dialog_response(value)
-                            sent = True
-                        elif kind == "list":
-                            sent = bot.api.SendDialogResponse(r=1, l=value)
-                        else:
-                            sent = bot.api.SendDialogResponse(r=value)
-                    except (ValueError, TypeError):
-                        sent = False
-                    with lock:
-                        quest["state"] = "Ответ на диалог отправлен" if sent else "Не удалось ответить на диалог"
-                        note("Отмена квеста: " + quest["state"])
-                claimed = repeat_request.with_suffix(".processing")
-                if repeat_request.exists():
-                    try:
-                        repeat_request.replace(claimed)
-                        payload = json.loads(claimed.read_text())
-                    except (OSError, ValueError):
-                        payload = {}
-                    with lock:
-                        if isinstance(payload, dict) and payload.get("stop") is True:
-                            repeat = None
-                            note("Периодическая отправка остановлена")
-                        elif (isinstance(payload, dict) and repeat is None and state in ("authenticated", "submitted")
-                              and spawn_queued and valid_repeat_text(payload.get("text"))
-                              and type(payload.get("interval")) is int and 15 <= payload["interval"] <= 3600
-                              and type(payload.get("count")) is int and 1 <= payload["count"] <= 999999999):
-                            repeat = {"text": payload["text"], "interval": payload["interval"],
-                                      "remaining": payload["count"], "next": now + payload["interval"]}
-                            note("Периодическая отправка запланирована")
-                outgoing = None
-                with lock:
-                    if repeat is not None:
-                        if state not in ("authenticated", "submitted") or not spawn_queued:
-                            repeat = None
-                        elif now >= repeat["next"] and not repeat_request.exists():
-                            outgoing = repeat["text"]
-                            repeat["remaining"] -= 1
-                            repeat["next"] = now + repeat["interval"]
-                            if repeat["remaining"] <= 0:
-                                repeat = None
-                if outgoing is not None and bot.api.is_connected():
-                    bot.api.sendchat(outgoing)
-                report(state)
-                claimed.unlink(missing_ok=True)
+                        bot.api.sendchat("/stopq")
+                        with lock:
+                            note("Пролог: команда /stopq передана движку; результат не подтверждён")
+                    except Exception as exc:
+                        with lock:
+                            tutorial_skip_error = True
+                            note("Пролог: ошибка отправки /stopq (" + type(exc).__name__ + ")")
+                if (mode == "auto" and tutorial_skip_attempted and not tutorial_skip_error
+                        and not tutorial_confirmation_attempted
+                        and auth_state in ("submitted", "authenticated")):
+                    dialog = bot.api.GetDialog()
+                    if is_tutorial_confirmation(dialog):
+                        tutorial_confirmation_attempted = True
+                        try:
+                            tutorial_confirmation_sent = bool(bot.api.SendDialogResponse(r=1, i=""))
+                            with lock:
+                                note("Пролог: подтверждение «Прекратить» передано движку"
+                                     if tutorial_confirmation_sent else "Пролог: подтверждение не отправлено")
+                        except Exception as exc:
+                            with lock:
+                                note("Пролог: ошибка подтверждения (" + type(exc).__name__ + ")")
+                execute_control(bot.api, auth_state)
+                api = bot.api
+                dialog = api.GetDialog()
+                character = {
+                    "id": api.getbotid(), "position": api.getbotposition(),
+                    "target": api.getbottargetposition(), "interior": api.getbotinterior(),
+                    "health": api.getbothealth(), "armour": api.getbotarmour(),
+                    "money": api.getbotmoney(), "skin": api.getbotskin(),
+                    "sync": api.getbotsyncstate(),
+                    "dialog": safe_interface_value(dialog) if dialog else None,
+                }
+                report(auth_state)
             elif bot.session.is_handshake_recovery_pending():
                 report("connecting")
             else:
@@ -568,17 +680,7 @@ def worker(profile, mode):
         report("stopped")
         return 0
     except Exception as exc:
-        # Keep passwords, tokens and raw exception text out of Telegram logs.
-        trace = exc.__traceback__
-        while trace is not None and trace.tb_next is not None:
-            trace = trace.tb_next
-        location = ""
-        if trace is not None:
-            frame = trace.tb_frame
-            location = f" ({Path(frame.f_code.co_filename).name}:{trace.tb_lineno}, {frame.f_code.co_name})"
-        engine_error = f"{type(exc).__name__}{location}; этап: {phase}"
-        with lock:
-            note(f"Ошибка движка: {engine_error}")
+        record_failure("error", "worker", type(exc).__name__)
         report("error")
         return 1
     finally:
@@ -587,23 +689,4 @@ def worker(profile, mode):
 
 
 if __name__ == "__main__":
-    profile = Path(sys.argv[1])
-    try:
-        exit_code = worker(profile, sys.argv[2])
-    except Exception as exc:
-        # Capture failures before the worker's own status reporting starts.
-        trace = exc.__traceback__
-        while trace is not None and trace.tb_next is not None:
-            trace = trace.tb_next
-        location = ""
-        if trace is not None:
-            frame = trace.tb_frame
-            location = f" ({Path(frame.f_code.co_filename).name}:{trace.tb_lineno}, {frame.f_code.co_name})"
-        error = f"{type(exc).__name__}{location}; этап: initialization/cleanup"
-        status = profile.with_name("status.json")
-        tmp = status.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"state": "error", "build": BUILD, "engine_error": error,
-                                   "events": ["Ошибка движка: " + error]}, ensure_ascii=False))
-        tmp.replace(status)
-        exit_code = 1
-    sys.exit(exit_code)
+    sys.exit(worker(Path(sys.argv[1]), sys.argv[2]))

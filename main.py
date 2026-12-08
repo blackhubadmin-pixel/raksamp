@@ -1,4 +1,5 @@
 import asyncio
+import fcntl
 import json
 import logging
 import math
@@ -130,12 +131,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
     context.user_data.clear()
-    await update.effective_message.reply_text("Bbot — выберите режим подключения или действие:", reply_markup=menu())
+    active = sum(entry["process"].poll() is None for entry in bots(context).values())
+    await update.effective_message.reply_text(f"Bbot — выберите режим подключения или действие.\nАктивных RakBot: {active}. /status — управление.", reply_markup=menu())
 
 
 async def begin_mode(update, context, mode):
     if running(context):
-        await update.effective_message.reply_text("Сначала остановите запущенные RakBot.", reply_markup=menu())
+        await update.effective_message.reply_text("Уже есть запущенные RakBot. Откройте /status для управления ими.", reply_markup=menu())
         return
     context.user_data.clear()
     if mode == "existing":
@@ -168,7 +170,9 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     value = update.message.text.strip()
     data = context.user_data
 
-    if data.get("step") == "control_input":
+    if data.get("step") in ("repeat_text", "repeat_interval", "repeat_count"):
+        await receive_repeat(update, context, value)
+    elif data.get("step") == "control_input":
         await receive_control(update, context, value)
     elif data.get("step") == "count":
         await set_count(update, context, value)
@@ -278,7 +282,7 @@ async def run_batch(shared, accounts, ip, port, mode, progress):
             shared["batch_attempted"] = number
             await publish(f"Подключение бота #{number} из {len(accounts)}")
             try:
-                process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, mode, password)
+                process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, mode, password, number)
             except Exception as exc:
                 logging.getLogger(__name__).error("RakBot launch failed: %s", type(exc).__name__)
             else:
@@ -418,6 +422,11 @@ def format_status(number, entry):
         rss = process_rss_kib(process.pid)
         if rss is not None:
             message += f"\nRAM процесса (RSS): {rss / 1024:.1f} МиБ"
+    if entry.get("recovered"):
+        message += "\nУправление восстановлено после перезапуска Telegram."
+    repeated = rakbot.repeat_status(entry["status"])
+    if process.poll() is None and repeated.get("active"):
+        message += f"\nПериодические сообщения: осталось {repeated.get('remaining', 0)}"
     if entry.get("launch_timeout"):
         message += "\nПревышено время ожидания входа (60 секунд)."
     if process.poll() is not None:
@@ -519,12 +528,85 @@ def control_keyboard(prefix):
     return keyboard([
         [("📝 Текст", f"b:{prefix}:text"), ("🔘 Кнопки", f"b:{prefix}:buttons")],
         [("💬 Чат / команды", f"b:{prefix}:chat"), ("🚶 Ходьба", f"b:{prefix}:walk")],
+        [("💬 Периодические сообщения", f"b:{prefix}:repeat")],
+        [("⏹ Остановить отправку", f"b:{prefix}:repeat_stop")],
         [("🛑 Стоп движения", f"b:{prefix}:halt"), ("📍 Координаты", f"b:{prefix}:coords")],
         [("📋 Диалоги", f"b:{prefix}:dialog"), ("👤 Персонаж", f"b:{prefix}:character")],
         [("👥 Игроки", f"b:{prefix}:players"), ("🎒 Инвентарь", f"b:{prefix}:inventory")],
         [("🔧 Интерфейсы", f"b:{prefix}:interfaces")],
         [("↩ К боту", f"b:{prefix}:status"), ("↩ Меню", "menu")],
     ])
+
+
+def repeat_ready(entry):
+    details = read_status(entry)
+    return (entry["process"].poll() is None and rakbot.repeat_status(entry["status"]).get("supported")
+            and details.get("state") in ("authenticated", "submitted") and details.get("spawn_queued"))
+
+
+def any_repeat_busy(context):
+    return any(item["process"].poll() is None and rakbot.repeat_busy(item["status"]) for item in bots(context).values())
+
+
+async def repeat_action(update, context, number, action):
+    entry = selected_bot(context, [number])
+    markup = control_keyboard(f"{context.bot_data['batch']}:{number}")
+    if entry is None or entry["process"].poll() is not None:
+        await update.effective_message.reply_text("Бот не работает.", reply_markup=markup)
+        return
+    if not rakbot.repeat_status(entry["status"]).get("supported"):
+        await update.effective_message.reply_text("Этот игровой процесс запущен старой версией. Обычный чат доступен, периодическая отправка — только для новых процессов.", reply_markup=markup)
+        return
+    if action == "repeat_stop":
+        rakbot.write_json_atomic(entry["status"].with_name("repeat_request.json"), {"stop": True})
+        context.user_data.clear()
+        await update.effective_message.reply_text("Запрос остановки передан.", reply_markup=markup)
+        return
+    if not repeat_ready(entry):
+        await update.effective_message.reply_text("Дождитесь авторизации и спавна.", reply_markup=markup)
+        return
+    if any_repeat_busy(context):
+        await update.effective_message.reply_text("Уже есть активная периодическая отправка. Сначала остановите её.", reply_markup=markup)
+        return
+    context.user_data.clear()
+    context.user_data.update(step="repeat_text", repeat_number=number, repeat_batch=context.bot_data["batch"])
+    await update.effective_message.reply_text("Введите обычный текст для отправки на сервере, где это разрешено.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+
+
+async def receive_repeat(update, context, value):
+    data = context.user_data
+    number = data.get("repeat_number")
+    entry = selected_bot(context, [number]) if isinstance(number, str) else None
+    if entry is None or data.get("repeat_batch") != context.bot_data.get("batch") or not repeat_ready(entry):
+        data.clear()
+        await update.effective_message.reply_text("Бот недоступен. Откройте статус заново.", reply_markup=menu())
+        return
+    if data["step"] == "repeat_text":
+        if not rakbot.valid_repeat_text(value):
+            await update.effective_message.reply_text("Введите обычный текст до 240 байт UTF-8, без команд и переносов.")
+            return
+        data.update(step="repeat_interval", repeat_text=value)
+        await update.effective_message.reply_text(f"Введите интервал в секундах ({rakbot.REPEAT_MIN}–{rakbot.REPEAT_MAX}).")
+        return
+    if data["step"] == "repeat_interval":
+        if not re.fullmatch(r"[0-9]{1,4}", value) or not rakbot.REPEAT_MIN <= int(value) <= rakbot.REPEAT_MAX:
+            await update.effective_message.reply_text("Некорректный интервал.")
+            return
+        data.update(step="repeat_count", repeat_interval=int(value))
+        await update.effective_message.reply_text(f"Введите количество сообщений (1–{rakbot.REPEAT_COUNT_MAX}).")
+        return
+    if not re.fullmatch(r"[0-9]{1,3}", value) or not 1 <= int(value) <= rakbot.REPEAT_COUNT_MAX:
+        await update.effective_message.reply_text(f"Введите число от 1 до {rakbot.REPEAT_COUNT_MAX}.")
+        return
+    if any_repeat_busy(context):
+        await update.effective_message.reply_text("Сначала остановите текущую периодическую отправку.")
+        return
+    count, interval = int(value), data["repeat_interval"]
+    rakbot.write_json_atomic(entry["status"].with_name("repeat_request.json"),
+                             {"text": data["repeat_text"], "interval": interval, "count": count, "time": time.time()})
+    data.clear()
+    await update.effective_message.reply_text(f"Запрос передан: {count} сообщений, каждые {interval} сек.",
+                                            reply_markup=control_keyboard(f"{context.bot_data['batch']}:{number}"))
 
 
 async def queue_control(update, context, entry, number, action, value=None, dialog=None):
@@ -601,7 +683,7 @@ async def show_control(update, context, number, action):
     prefix = f"{context.bot_data['batch']}:{number}"
     markup = control_keyboard(prefix)
     title = f"Бот #{number} — {entry['nick']}"
-    if context.user_data.get("step") == "control_input":
+    if context.user_data.get("step") in ("control_input", "repeat_text", "repeat_interval", "repeat_count"):
         context.user_data.clear()
     details = read_status(entry)
     result = details.get("control_result")
@@ -721,6 +803,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         handler = {"status": status_command, "logs": logs_command, "stop": stop_command}.get(parts[3])
         if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog") and len(parts) == 4:
             await show_control(update, context, parts[2], parts[3])
+        elif parts[3] in ("repeat", "repeat_stop") and len(parts) == 4:
+            await repeat_action(update, context, parts[2], parts[3])
         elif handler and len(parts) == 4:
             await handler(update, context)
         elif parts[3] == "spawn" and len(parts) == 5:
@@ -739,8 +823,8 @@ async def error_handler(update, context):
 
 
 async def shutdown(app):
+    # Stop creating new workers, but do not terminate existing sessions.
     await cancel_launch(app.bot_data)
-    await asyncio.gather(*(stop_process(entry) for entry in app.bot_data.get("bots", {}).values()))
 
 
 def main() -> None:
@@ -748,7 +832,18 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     int(os.environ["BOT_OWNER_ID"])
     max_bots()
+    rakbot.DATA.mkdir(mode=0o700, exist_ok=True)
+    controller_lock = (rakbot.DATA / "controller.lock").open("a")
+    try:
+        fcntl.flock(controller_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        controller_lock.close()
+        raise SystemExit("Another Bbot controller is already running")
     app = Application.builder().token(os.environ["BOT_TOKEN"]).post_stop(shutdown).build()
+    restored = rakbot.recover_workers()
+    app.bot_data.update(bots=restored, batch=secrets.token_hex(4),
+                        batch_total=len(restored), batch_attempted=len(restored), stop_launch=True)
+    logging.getLogger(__name__).info("Restored %d running RakBot workers", len(restored))
     app.add_handler(CommandHandler("start", start, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("status", status_command, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("stop", stop_command, filters=filters.ChatType.PRIVATE))
@@ -757,7 +852,10 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, receive_text))
     app.add_error_handler(error_handler)
-    app.run_polling(allowed_updates=["message", "callback_query"])
+    try:
+        app.run_polling(allowed_updates=["message", "callback_query"])
+    finally:
+        controller_lock.close()
 
 
 if __name__ == "__main__":

@@ -20,6 +20,124 @@ DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
 
+REPEAT_MIN = 15
+REPEAT_MAX = 3600
+REPEAT_COUNT_MAX = 100
+
+
+def valid_repeat_text(value):
+    return isinstance(value, str) and 1 <= len(value.encode("utf-8")) <= 240 and bool(value.strip()) and not value.lstrip().startswith("/") and all(ch.isprintable() for ch in value)
+
+
+def process_identity(pid):
+    try:
+        # /proc stat field 22 is the process start time; comm may contain spaces.
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        if fields[0] in ("Z", "X"):
+            return None
+        return fields[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class RecoveredProcess:
+    def __init__(self, pid, identity):
+        self.pid = pid
+        self.identity = identity
+        self.returncode = None
+
+    def poll(self):
+        if self.returncode is None and process_identity(self.pid) != self.identity:
+            self.returncode = "неизвестен"
+        return self.returncode
+
+    def _signal(self, sig):
+        if self.poll() is not None:
+            return
+        try:
+            if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+                fd = os.pidfd_open(self.pid)
+                try:
+                    if process_identity(self.pid) == self.identity:
+                        signal.pidfd_send_signal(fd, sig)
+                finally:
+                    os.close(fd)
+            elif process_identity(self.pid) == self.identity:
+                os.kill(self.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def terminate(self):
+        self._signal(signal.SIGTERM)
+
+    def kill(self):
+        self._signal(signal.SIGKILL)
+
+    def wait(self, timeout=None):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired("rakbot", timeout)
+            time.sleep(0.1)
+        return self.returncode
+
+
+def recover_workers():
+    """Find only live workers belonging to this project, never create accounts."""
+    entries = []
+    profiles = (DATA / "profiles").resolve()
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        pid = int(proc.name)
+        identity = process_identity(pid)
+        if identity is None:
+            continue
+        try:
+            if proc.stat().st_uid != os.getuid():
+                continue
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+            if len(args) < 5 or os.fsdecode(args[1]) != str(Path(__file__).resolve()):
+                continue
+            profile = Path(os.fsdecode(args[2])).resolve()
+            if profile.name != "account.json" or profile.parent.parent != profiles or args[3] not in (b"auto", b"existing"):
+                continue
+            account = json.loads(profile.read_text())
+            nick, ip, port = account["nick"], account["ip"], account["port"]
+            if process_identity(pid) != identity:
+                continue
+            number = int(args[4]) if len(args) >= 6 and args[4].isdigit() else 0
+            entries.append((number, {"process": RecoveredProcess(pid, identity),
+                                     "status": profile.with_name("status.json"), "nick": nick,
+                                     "endpoint": f"{ip}:{port}", "recovered": True}))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    restored = {}
+    for number, entry in sorted(entries, key=lambda item: (item[0] == 0, item[0], item[1]["process"].pid)):
+        if number < 1 or number in restored:
+            number = next(i for i in range(1, len(entries) + 1) if i not in restored)
+        restored[number] = entry
+    return restored
+
+
+def write_json_atomic(path, payload):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False))
+    tmp.replace(path)
+
+
+def repeat_status(status):
+    try:
+        value = json.loads(status.with_name("repeat_state.json").read_text())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def repeat_busy(status):
+    path = status.with_name("repeat_request.json")
+    return path.exists() or path.with_suffix(".processing").exists() or bool(repeat_status(status).get("active"))
+
 
 def prepare_engine():
     if (ENGINE / "bot.py").is_file():
@@ -77,7 +195,7 @@ def get_profile(ip, port, nick, password=None):
     return path
 
 
-def launch(ip, port, nick, mode, password=None):
+def launch(ip, port, nick, mode, password=None, number=0):
     engine = prepare_engine()
     profile = get_profile(ip, port, nick, password)
     status = profile.with_name("status.json")
@@ -85,11 +203,13 @@ def launch(ip, port, nick, mode, password=None):
     status.with_name("state.json").unlink(missing_ok=True)
     status.with_name("spawn_request.json").unlink(missing_ok=True)
     status.with_name("control_request.json").unlink(missing_ok=True)
+    for name in ("repeat_request.json", "repeat_request.processing", "repeat_state.json"):
+        status.with_name(name).unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if k not in {"BOT_TOKEN", "BOT_OWNER_ID"}}
     process = subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), str(profile), mode],
+        [sys.executable, str(Path(__file__).resolve()), str(profile), mode, str(number)],
         cwd=engine, env=env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
     )
     return process, status
 
@@ -132,6 +252,9 @@ def worker(profile, mode):
     stopping = False
     request = status.with_name("spawn_request.json")
     control_request = status.with_name("control_request.json")
+    repeat_request = status.with_name("repeat_request.json")
+    repeat_file = status.with_name("repeat_state.json")
+    repeat = None
     events = deque(maxlen=12)
     lock = Lock()
     spawn_options = None
@@ -525,6 +648,56 @@ def worker(profile, mode):
             control_result = clean(result)
             note(control_result)
 
+    def publish_repeat():
+        write_json_atomic(repeat_file, {"supported": True, "active": repeat is not None,
+                                        "remaining": repeat["remaining"] if repeat else 0})
+
+    def clear_repeat():
+        nonlocal repeat
+        repeat = None
+        publish_repeat()
+
+    def execute_repeat(api, auth_state):
+        nonlocal repeat
+        now = time.monotonic()
+        claimed = repeat_request.with_suffix(".processing")
+        if repeat_request.exists():
+            try:
+                repeat_request.replace(claimed)
+                job = json.loads(claimed.read_text())
+                if isinstance(job, dict) and job.get("stop") is True:
+                    repeat = None
+                    with lock:
+                        note("Периодическая отправка остановлена")
+                elif (repeat is None and isinstance(job, dict) and auth_state in ("authenticated", "submitted")
+                      and spawn_queued and valid_repeat_text(job.get("text"))
+                      and type(job.get("interval")) is int and REPEAT_MIN <= job["interval"] <= REPEAT_MAX
+                      and type(job.get("count")) is int and 1 <= job["count"] <= REPEAT_COUNT_MAX
+                      and 0 <= time.time() - job.get("time", 0) <= 15):
+                    repeat = {"text": job["text"], "interval": job["interval"],
+                              "remaining": job["count"], "next": now + job["interval"]}
+                    with lock:
+                        note("Периодическая отправка запущена")
+            except (OSError, ValueError, TypeError):
+                pass
+            finally:
+                publish_repeat()
+                claimed.unlink(missing_ok=True)
+        if repeat is None:
+            return
+        if auth_state not in ("authenticated", "submitted") or not spawn_queued:
+            clear_repeat()
+            return
+        if now >= repeat["next"] and not repeat_request.exists():
+            api.sendchat(repeat["text"])
+            repeat["remaining"] -= 1
+            repeat["next"] = now + repeat["interval"]
+            if repeat["remaining"] <= 0:
+                repeat = None
+                with lock:
+                    note("Периодическая отправка завершена")
+            publish_repeat()
+
     last_report = None
     last_state = None
     last_snapshot_at = 0.0
@@ -570,6 +743,7 @@ def worker(profile, mode):
 
     bot = None
     try:
+        publish_repeat()
         report("connecting")
         bot = HeadlessBot(
             account["ip"], account["port"], account["nick"],
@@ -608,6 +782,8 @@ def worker(profile, mode):
                 report(auth_block)
                 return 1
             if bot.session.is_reconnecting():
+                if repeat is not None:
+                    clear_repeat()
                 report("connecting")
             elif network_failure is not None:
                 report(network_failure)
@@ -660,6 +836,7 @@ def worker(profile, mode):
                             with lock:
                                 note("Пролог: ошибка подтверждения (" + type(exc).__name__ + ")")
                 execute_control(bot.api, auth_state)
+                execute_repeat(bot.api, auth_state)
                 api = bot.api
                 dialog = api.GetDialog()
                 character = {
@@ -684,6 +861,11 @@ def worker(profile, mode):
         report("error")
         return 1
     finally:
+        try:
+            clear_repeat()
+            repeat_request.unlink(missing_ok=True)
+        except OSError:
+            pass
         if bot is not None:
             bot.close()
 

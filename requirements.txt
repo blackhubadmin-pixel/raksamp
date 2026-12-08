@@ -1,2 +1,2 @@
-python-telegram-bot==21.10
-aiohttp>=3.11,<4
+python-telegram-bot[job-queue]==21.10
+beautifulsoup4>=4.12,<5

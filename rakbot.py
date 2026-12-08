@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
-from story_pilot import StoryPilot
+from story_pilot import StoryPilot, select_story_target, finite_coords
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
@@ -305,6 +305,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     npc_keys = set()
     frozen = None
     checkpoint = None
+    race_checkpoint = None
+    map_icons = {}
+    world_labels = {}
     inventory = None
     players_view = None
     control_result = None
@@ -401,6 +404,47 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         nonlocal checkpoint
         with lock:
             checkpoint = None
+
+    @emitter.on("OnSetRaceCheckpoint", sync=True)
+    def on_race_checkpoint(api, checkpoint_type, position, next_position, radius):
+        nonlocal race_checkpoint
+        with lock:
+            race_checkpoint = ([*position[:3], radius]
+                               if finite_coords(position, 3) and type(radius) in (int, float)
+                               and math.isfinite(radius) and radius > 0 else None)
+
+    @emitter.on("OnDisableRaceCheckpoint", sync=True)
+    def on_race_checkpoint_off(api):
+        nonlocal race_checkpoint
+        with lock:
+            race_checkpoint = None
+
+    @emitter.on("onSetMapIcon", sync=True)
+    def on_map_icon(api, icon_id, xyz, marker_type, style):
+        if type(icon_id) is int and finite_coords(xyz, 3):
+            with lock:
+                map_icons[icon_id] = {"position": list(xyz[:3]), "type": marker_type, "style": style}
+
+    @emitter.on("onRemoveMapIcon", sync=True)
+    def on_remove_icon(api, icon_id):
+        with lock:
+            map_icons.pop(icon_id, None)
+
+    @emitter.on("onCreate3DTextLabel", sync=True)
+    def on_world_label(api, label_id, text, color, x, y, z, draw_distance, use_los,
+                       attached_player_id, attached_vehicle_id):
+        if type(label_id) is int and finite_coords((x, y, z), 3):
+            with lock:
+                world_labels[label_id] = {"text": clean(text), "position": [x, y, z],
+                    "attached": any(v not in (None, -1, 65535) for v in
+                                    (attached_player_id, attached_vehicle_id))}
+                if len(world_labels) > 300:
+                    world_labels.pop(next(iter(world_labels)))
+
+    @emitter.on("onDelete3DTextLabel", sync=True)
+    def on_remove_world_label(api, label_id):
+        with lock:
+            world_labels.pop(label_id, None)
 
     @emitter.on("OnOpenInventory", sync=True)
     def on_inventory(api, items, skin):
@@ -583,9 +627,12 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         nonlocal spawn_options, spawn_queued, server_position, network_failure, last_failure
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_skip_attempted, tutorial_skip_error
         nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
-        nonlocal frozen, checkpoint, inventory, character, control_result, players_view
+        nonlocal frozen, checkpoint, race_checkpoint, inventory, character, control_result, players_view
         with lock:
             story.reset_connection()
+            race_checkpoint = None
+            map_icons.clear()
+            world_labels.clear()
             frozen = checkpoint = inventory = character = control_result = players_view = None
             npc_keys.clear()
             tutorial_seen = False
@@ -795,6 +842,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                        "events": list(events), "client_version": client_version,
                        "story": clean(story.status),
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
+                       "race_checkpoint": race_checkpoint,
+                       "map_icons": dict(list(map_icons.items())[-25:]),
+                       "world_labels": dict(list(world_labels.items())[-25:]),
                        "inventory": inventory, "players_view": players_view, "control_result": control_result,
                        "interface_events": list(interface_events),
                        "screen_text": [f"{key}: {value}" for key, value in screen.items() if value]
@@ -900,13 +950,20 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 if story_ready and story.enabled:
                     with lock:
                         task_snapshot = screen.get("Задание")
-                        checkpoint_snapshot = tuple(checkpoint) if checkpoint else None
+                        checkpoint_snapshot, target_source = select_story_target(
+                            task_snapshot, checkpoint, race_checkpoint, world_labels.values())
+                        marker_count = len(map_icons)
+                        label_count = len(world_labels)
                         npc_snapshot = (screen.get("NPC"), tuple(buttons.get("NPC", ()))) if screen.get("NPC") else None
                         offered_snapshot = set(npc_keys)
                         frozen_snapshot = frozen
                     previous_story = story.status
                     try:
                         story.tick(bot.api, task_snapshot, checkpoint_snapshot, npc_snapshot, offered_snapshot, frozen_snapshot)
+                        if story.status.startswith("Ожидание контрольной точки"):
+                            story.status += f" (меток карты: {marker_count}, 3D-подписей: {label_count})"
+                        elif story.status.startswith("Движение к контрольной точке") and target_source:
+                            story.status += " [" + target_source + "]"
                     except Exception as exc:
                         story.enabled = False
                         story.status = "Автоквест остановлен: " + type(exc).__name__

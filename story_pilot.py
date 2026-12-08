@@ -61,19 +61,35 @@ class StoryPilot:
         dialog = api.GetDialog()
         if dialog and dialog.get("dialog_id") not in (None, -1, 65535):
             title = normalize(dialog.get("dialog_title"))
-            key = (dialog.get("dialog_id"), dialog.get("updated_at"))
-            if key == self.dialog_key:
-                self.status = "Ожидание ответа на диалог"
+            info = normalize(dialog.get("dialog_info"))
+            b1 = normalize(dialog.get("dialog_button1"))
+            b2 = normalize(dialog.get("dialog_button2"))
+            style = dialog.get("dialog_style")
+            # Empty snapshots do not present an actionable dialog.
+            # Do not send a response to them; continue through normal movement checks.
+            if title or info or b1 or b2 or style not in (None, 0):
+                key = (dialog.get("dialog_id"), dialog.get("updated_at"), title, info, b1, b2)
+                if key == self.dialog_key:
+                    self.status = "Ожидание ответа на диалог"
+                    return
+                quest_context = any(x in title + " " + info for x in
+                                    ("обучение", "задание", "квест", "дядя слава", "дяде славе"))
+                single_continue = not title and not b2 and b1 in CONTINUE
+                if (style == 0 and b1 in CONTINUE
+                        and (quest_context or single_continue)):
+                    self.dialog_key = key
+                    sent = api.SendDialogResponse(r=1, i="")
+                    self.status = ("Ответ на диалог отправлен" if sent else
+                                   "Движок не подтвердил отправку ответа")
+                else:
+                    self.status = (f"Нужен ручной ответ: ID={dialog.get('dialog_id')}, "
+                                   f"тип={style}, заголовок={title[:80] or '(пусто)'}, "
+                                   f"текст={info[:160] or '(пусто)'}, "
+                                   f"кнопки={b1[:50] or '(пусто)'} / {b2[:50] or '(пусто)'}")
                 return
-            if (dialog.get("dialog_style") == 0
-                    and any(x in title for x in ("обучение", "задание", "квест", "дядя слава"))
-                    and normalize(dialog.get("dialog_button1")) in CONTINUE):
-                self.dialog_key = key
-                api.SendDialogResponse(r=1, i="")
-                self.status = "Ответ на диалог отправлен"
-            else:
-                self.status = "Нужен ручной ответ на диалог: " + title[:120]
-            return
+            self.dialog_key = None
+        else:
+            self.dialog_key = None
         if npc:
             name, labels = npc
             if labels:

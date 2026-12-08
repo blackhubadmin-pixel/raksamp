@@ -417,6 +417,8 @@ def format_status(number, entry):
     failure = details.get("failure")
     if isinstance(failure, dict):
         message += f"\nПоследняя сетевая ошибка: {failure.get('stage', '?')} — {failure.get('reason', '?')}"
+    if details.get("story"):
+        message += "\nНачальные квесты: " + details["story"]
     tutorial = details.get("tutorial")
     if tutorial == "waiting_quest":
         message += "\nПролог: ожидание начального задания и отправки регистрации."
@@ -556,6 +558,7 @@ def control_keyboard(prefix):
         [("🛑 Стоп движения", f"b:{prefix}:halt"), ("📍 Координаты", f"b:{prefix}:coords")],
         [("📋 Диалоги", f"b:{prefix}:dialog"), ("👤 Персонаж", f"b:{prefix}:character")],
         [("👥 Игроки", f"b:{prefix}:players"), ("🎒 Инвентарь", f"b:{prefix}:inventory")],
+        [("▶ Начальные квесты", f"b:{prefix}:story_start"), ("⏸ Стоп квестов", f"b:{prefix}:story_stop")],
         [("🔧 Интерфейсы", f"b:{prefix}:interfaces")],
         [("↩ К боту", f"b:{prefix}:status"), ("↩ Меню", "menu")],
     ])
@@ -714,7 +717,7 @@ async def show_control(update, context, number, action):
     if action == "control":
         await update.effective_message.reply_text(title + "\nВыберите действие:" + (f"\nПоследний результат: {result}" if result else ""), reply_markup=markup)
         return
-    if action in ("halt", "players", "inventory"):
+    if action in ("halt", "players", "inventory", "story_start", "story_stop"):
         if action == "inventory" and details.get("inventory") is not None:
             await update.effective_message.reply_text(title + "\nПоследний полученный инвентарь:\n" + str(details["inventory"])[:1800])
         if action == "players" and details.get("players_view") is not None:
@@ -826,7 +829,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             return
         context.args = [parts[2]]
         handler = {"status": status_command, "logs": logs_command, "stop": stop_command}.get(parts[3])
-        if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog") and len(parts) == 4:
+        if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog", "story_start", "story_stop") and len(parts) == 4:
             await show_control(update, context, parts[2], parts[3])
         elif parts[3] in ("repeat", "repeat_stop") and len(parts) == 4:
             await repeat_action(update, context, parts[2], parts[3])

@@ -20,6 +20,9 @@ DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
 
+CLIENT_VERSIONS = (1547, 1626)
+DEFAULT_CLIENT_VERSION = 1547
+
 REPEAT_MIN = 15
 REPEAT_MAX = 3600
 REPEAT_COUNT_MAX = 100
@@ -195,7 +198,9 @@ def get_profile(ip, port, nick, password=None):
     return path
 
 
-def launch(ip, port, nick, mode, password=None, number=0):
+def launch(ip, port, nick, mode, password=None, number=0, client_version=DEFAULT_CLIENT_VERSION):
+    if client_version not in CLIENT_VERSIONS:
+        raise ValueError("Unsupported client version")
     engine = prepare_engine()
     profile = get_profile(ip, port, nick, password)
     status = profile.with_name("status.json")
@@ -207,7 +212,7 @@ def launch(ip, port, nick, mode, password=None, number=0):
         status.with_name(name).unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if k not in {"BOT_TOKEN", "BOT_OWNER_ID"}}
     process = subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), str(profile), mode, str(number)],
+        [sys.executable, str(Path(__file__).resolve()), str(profile), mode, str(number), str(client_version)],
         cwd=engine, env=env, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
     )
@@ -229,7 +234,7 @@ def is_tutorial_confirmation(dialog):
     )
 
 
-def worker(profile, mode):
+def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     sys.path.insert(0, str(ENGINE))
     from bot import Bot
     from core import logger
@@ -238,6 +243,23 @@ def worker(profile, mode):
     from logic.events import emitter
     from samp.interfaces import InterfaceID
     from samp.sync import PlayerSyncScheduler
+    from samp.packets import RPC_BUILDERS
+
+    # Candidate build field inferred from the pinned engine's client-join header.
+    # Preserve the rest of the original packet and keep its authorization unchanged.
+    if client_version not in CLIENT_VERSIONS:
+        raise ValueError("Unsupported client version")
+
+    def configure_client_version():
+        rpc_id, original = RPC_BUILDERS["client_join"]
+        expected = bytes.fromhex("874A8B6B020B06000000")
+        def payload(nickname, server_challenge=None):
+            data, bit_length = original(nickname, server_challenge)
+            if not data.startswith(expected):
+                raise ValueError("Unexpected client-join header")
+            return data[:5] + client_version.to_bytes(4, "little") + data[9:], bit_length
+        if client_version != DEFAULT_CLIENT_VERSION:
+            RPC_BUILDERS["client_join"] = (rpc_id, payload)
 
     # Console output is discarded by the parent; keep structured diagnostics instead.
     logger.configure(info=False, debug=False, packet=False, event=False,
@@ -586,7 +608,7 @@ def worker(profile, mode):
             if action == "chat":
                 if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 240:
                     raise ValueError("Некорректный текст")
-                api.sendchat(value)
+                manual_sendchat(value)
                 result = "Сообщение передано движку"
             elif action == "walk":
                 if not isinstance(value, list) or len(value) != 3 or not all(type(v) in (float, int) and math.isfinite(v) for v in value):
@@ -724,7 +746,7 @@ def worker(profile, mode):
                                     "skip_attempted" if tutorial_skip_attempted else "waiting_quest")
                                    if tutorial_seen and mode == "auto" else None,
                        "spawn_queued": spawn_queued, "position": server_position,
-                       "events": list(events),
+                       "events": list(events), "client_version": client_version,
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
                        "inventory": inventory, "players_view": players_view, "control_result": control_result,
                        "interface_events": list(interface_events),
@@ -745,6 +767,7 @@ def worker(profile, mode):
     try:
         publish_repeat()
         report("connecting")
+        configure_client_version()
         bot = HeadlessBot(
             account["ip"], account["port"], account["nick"],
             sync_scheduler=PlayerSyncScheduler(), fps=50,
@@ -753,6 +776,16 @@ def worker(profile, mode):
                 enabled=True, auto_login=(mode == "existing"), password=account["password"]
             ),
         )
+        # Manual chat stays available; unsolicited /cuffson must never be sent.
+        manual_sendchat = bot.api.sendchat
+        def automatic_sendchat(message):
+            parts = message.strip().split(maxsplit=1) if isinstance(message, str) else []
+            if parts and parts[0].casefold() == "/cuffson":
+                with lock:
+                    note("Автоматическая команда /cuffson отключена")
+                return
+            return manual_sendchat(message)
+        bot.api.sendchat = automatic_sendchat
         original_handle = bot.session.registration.handle
 
         def handle_auth(packet):
@@ -871,4 +904,4 @@ def worker(profile, mode):
 
 
 if __name__ == "__main__":
-    sys.exit(worker(Path(sys.argv[1]), sys.argv[2]))
+    sys.exit(worker(Path(sys.argv[1]), sys.argv[2], int(sys.argv[4]) if len(sys.argv) > 4 else DEFAULT_CLIENT_VERSION))

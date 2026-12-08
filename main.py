@@ -192,16 +192,17 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             await update.effective_message.reply_text("Порт должен быть целым числом от 1 до 65535. Попробуйте ещё раз:")
             return
         data["port"] = int(value)
-        if data["mode"] == "auto":
-            used = set()
-            for _ in range(data["count"]):
-                nick = rakbot.random_nick(data["ip"], data["port"], used)
-                used.add(nick.casefold())
-                data["accounts"].append((nick, None))
-            await launch_accounts(update, context)
-        else:
-            data["step"] = "nick"
-            await update.effective_message.reply_text("Введите ник аккаунта (Name_Surname):")
+        data["step"] = "client_version"
+        await update.effective_message.reply_text("Выберите версию подключения:", reply_markup=keyboard([
+            [("Обычная (как раньше)", "version:1547")],
+            [("ЗБТ — 1626", "version:1626")],
+            [("↩ Отмена", "menu")],
+        ]))
+    elif data.get("step") == "client_version":
+        if value not in ("1547", "1626"):
+            await update.effective_message.reply_text("Выберите 1547 или 1626.")
+            return
+        await select_version(update, context, int(value))
     elif data.get("step") == "nick":
         if len(value) > 20 or not re.fullmatch(r"[A-Za-z]+_[A-Za-z]+", value):
             await update.effective_message.reply_text("Введите ник в формате Name_Surname, до 20 символов:")
@@ -229,6 +230,24 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await update.effective_message.reply_text("Выберите действие:", reply_markup=menu())
 
 
+async def select_version(update, context, version):
+    data = context.user_data
+    if data.get("step") != "client_version" or version not in rakbot.CLIENT_VERSIONS:
+        await update.effective_message.reply_text("Выбор устарел. Откройте /start.", reply_markup=menu())
+        return
+    data["client_version"] = version
+    if data["mode"] == "auto":
+        used = set()
+        for _ in range(data["count"]):
+            nick = rakbot.random_nick(data["ip"], data["port"], used)
+            used.add(nick.casefold())
+            data["accounts"].append((nick, None))
+        await launch_accounts(update, context)
+    else:
+        data["step"] = "nick"
+        await update.effective_message.reply_text("Введите ник аккаунта (Name_Surname):")
+
+
 async def accept_password(update, context, password):
     data = context.user_data
     data["accounts"].append((data.pop("pending_nick"), password))
@@ -246,6 +265,7 @@ async def launch_accounts(update, context):
     context.bot_data["batch"] = secrets.token_hex(4)
     accounts = data.pop("accounts")
     count, ip, port, mode = data["count"], data["ip"], data["port"], data["mode"]
+    client_version = data["client_version"]
     data.clear()
     shared = context.bot_data
     shared.update(batch_total=count, batch_attempted=0, stop_launch=False)
@@ -253,11 +273,11 @@ async def launch_accounts(update, context):
         "📡 Статус подключений\n\nПодготовка запуска\n\n" + batch_summary(shared), reply_markup=menu()
     )
     shared["launch_task"] = asyncio.create_task(
-        run_batch(shared, accounts, ip, port, mode, progress)
+        run_batch(shared, accounts, ip, port, mode, progress, client_version)
     )
 
 
-async def run_batch(shared, accounts, ip, port, mode, progress):
+async def run_batch(shared, accounts, ip, port, mode, progress, client_version):
     entries = shared["bots"]
     previous = progress.text
 
@@ -282,12 +302,12 @@ async def run_batch(shared, accounts, ip, port, mode, progress):
             shared["batch_attempted"] = number
             await publish(f"Подключение бота #{number} из {len(accounts)}")
             try:
-                process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, mode, password, number)
+                process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, mode, password, number, client_version)
             except Exception as exc:
                 logging.getLogger(__name__).error("RakBot launch failed: %s", type(exc).__name__)
             else:
                 entry = {"process": process, "status": status, "nick": nick,
-                         "endpoint": f"{ip}:{port}"}
+                         "endpoint": f"{ip}:{port}", "client_version": client_version}
                 entries[number] = entry
                 deadline = asyncio.get_running_loop().time() + 60
                 while not shared["stop_launch"] and process.poll() is None:
@@ -391,6 +411,9 @@ def format_status(number, entry):
                       "connection_rejected", "transport_error", "server_timeout", "disconnected"}
     prefix = "Соединение: " if state in network_states else "Авторизация: "
     message = prefix + labels.get(state, "Неизвестное состояние")
+    version = details.get("client_version", entry.get("client_version"))
+    if version is not None:
+        message += f"\nВерсия подключения: {version}"
     failure = details.get("failure")
     if isinstance(failure, dict):
         message += f"\nПоследняя сетевая ошибка: {failure.get('stage', '?')} — {failure.get('reason', '?')}"
@@ -784,6 +807,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await begin_mode(update, context, action.split(":")[1])
     elif action.startswith("count:"):
         await set_count(update, context, action.split(":", 1)[1])
+    elif action in ("version:1547", "version:1626"):
+        await select_version(update, context, int(action.split(":")[1]))
     elif action == "saved":
         data = context.user_data
         if data.get("step") == "password" and rakbot.profile_path(data["ip"], data["port"], data["pending_nick"]).is_file():

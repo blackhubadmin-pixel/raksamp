@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
+from story_pilot import StoryPilot
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
@@ -273,6 +274,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     account = json.loads(profile.read_text())
     status = profile.with_name("status.json")
     stopping = False
+    story = StoryPilot(enabled=(mode == "existing"))
     request = status.with_name("spawn_request.json")
     control_request = status.with_name("control_request.json")
     repeat_request = status.with_name("repeat_request.json")
@@ -583,6 +585,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
         with lock:
+            story.reset_connection()
             frozen = checkpoint = inventory = character = control_result = players_view = None
             npc_keys.clear()
             tutorial_seen = False
@@ -635,12 +638,24 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 raise ValueError("Авторизация ещё не завершена")
             action = job["action"]
             value = job.get("value")
-            if action == "chat":
+            if action in ("story_start", "story_stop"):
+                if mode != "existing":
+                    raise ValueError("Начальные квесты доступны в режиме существующего аккаунта")
+                if action == "story_start":
+                    story.resume()
+                else:
+                    story.pause(api)
+                result = story.status
+            elif action == "chat":
+                if story.enabled:
+                    story.pause(api, "Ручное управление")
                 if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 240:
                     raise ValueError("Некорректный текст")
                 manual_sendchat(value)
                 result = "Сообщение передано движку"
             elif action == "walk":
+                if story.enabled:
+                    story.pause(api, "Ручное управление")
                 if not isinstance(value, list) or len(value) != 3 or not all(type(v) in (float, int) and math.isfinite(v) for v in value):
                     raise ValueError("Некорректные координаты")
                 with lock:
@@ -652,6 +667,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 movement_id = api.MoveToCoord(*value, mode="walk", stop_on_dialog=True)
                 result = f"Движение запущено: ID {movement_id}"
             elif action == "halt":
+                if story.enabled:
+                    story.pause(api, "Ручное управление")
                 result = "Движение остановлено" if api.StopMoveToCoord() else "Нет активного движения"
             elif action == "players":
                 names = api.getallplayers()
@@ -665,6 +682,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     raise ValueError("Инвентарь не запрошен")
                 result = "Инвентарь запрошен; обновите просмотр"
             elif action == "npc":
+                if story.enabled:
+                    story.pause(api, "Ручное управление")
                 with lock:
                     offered = type(value) is int and value in npc_keys
                 if not offered:
@@ -672,6 +691,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 api.send_npc_dialog_response(value)
                 result = "Ответ NPC передан движку"
             elif action == "textdraw":
+                if story.enabled:
+                    story.pause(api, "Ручное управление")
                 with lock:
                     offered = type(value) is int and value in textdraws and textdraws[value][1]
                 if not offered:
@@ -679,6 +700,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 api.sendClickTextdraw(value)
                 result = "Нажатие передано движку"
             elif action == "dialog":
+                if story.enabled:
+                    story.pause(api, "Ручное управление")
                 dialog = api.GetDialog()
                 if not dialog or dialog.get("dialog_id") in (None, -1, 65535) or dialog.get("dialog_id") != job.get("dialog_id") or dialog.get("updated_at") != job.get("dialog_updated"):
                     raise ValueError("Диалог изменился или закрыт")
@@ -777,6 +800,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                                    if tutorial_seen and mode == "auto" else None,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events), "client_version": client_version,
+                       "story": story.status if mode == "existing" else None,
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
                        "inventory": inventory, "players_view": players_view, "control_result": control_result,
                        "interface_events": list(interface_events),
@@ -901,6 +925,22 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                             with lock:
                                 note("Пролог: ошибка подтверждения (" + type(exc).__name__ + ")")
                 execute_control(bot.api, auth_state)
+                if mode == "existing" and auth_state == "authenticated" and story.enabled:
+                    with lock:
+                        task_snapshot = screen.get("Задание")
+                        checkpoint_snapshot = tuple(checkpoint) if checkpoint else None
+                        npc_snapshot = (screen.get("NPC"), tuple(buttons.get("NPC", ()))) if screen.get("NPC") else None
+                        offered_snapshot = set(npc_keys)
+                        frozen_snapshot = frozen
+                    previous_story = story.status
+                    try:
+                        story.tick(bot.api, task_snapshot, checkpoint_snapshot, npc_snapshot, offered_snapshot, frozen_snapshot)
+                    except Exception as exc:
+                        story.enabled = False
+                        story.status = "Автоквест остановлен: " + type(exc).__name__
+                    if story.status != previous_story:
+                        with lock:
+                            note("Начальные квесты: " + story.status)
                 execute_repeat(bot.api, auth_state)
                 api = bot.api
                 dialog = api.GetDialog()

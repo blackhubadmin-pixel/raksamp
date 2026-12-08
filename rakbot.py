@@ -948,11 +948,12 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                                (mode == "auto" and auth_state == "submitted"
                                 and (first_quest_received or story.active)))
                 if story_ready and story.enabled:
+                    live_position = bot.api.getbotposition()
                     with lock:
                         task_snapshot = screen.get("Задание")
                         checkpoint_snapshot, target_source = select_story_target(
                             task_snapshot, checkpoint, race_checkpoint, world_labels.values(),
-                            map_icons.values(), server_position)
+                            map_icons.values(), live_position if finite_coords(live_position, 3) else server_position)
                         marker_count = len(map_icons)
                         label_count = len(world_labels)
                         npc_snapshot = (screen.get("NPC"), tuple(buttons.get("NPC", ()))) if screen.get("NPC") else None
@@ -963,7 +964,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                         story.tick(bot.api, task_snapshot, checkpoint_snapshot, npc_snapshot, offered_snapshot, frozen_snapshot)
                         if story.status.startswith("Ожидание контрольной точки"):
                             story.status += f" (меток карты: {marker_count}, 3D-подписей: {label_count})"
-                        elif story.status.startswith("Движение к контрольной точке") and target_source:
+                        elif story.status.startswith(("Движение к контрольной точке", "У контрольной точки")) and target_source:
                             story.status += " [" + target_source + "]"
                     except Exception as exc:
                         story.enabled = False

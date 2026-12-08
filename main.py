@@ -551,6 +551,7 @@ def control_keyboard(prefix):
     return keyboard([
         [("📝 Текст", f"b:{prefix}:text"), ("🔘 Кнопки", f"b:{prefix}:buttons")],
         [("💬 Чат / команды", f"b:{prefix}:chat"), ("🚶 Ходьба", f"b:{prefix}:walk")],
+        [("🎁 Промокоды", f"b:{prefix}:promo")],
         [("💬 Периодические сообщения", f"b:{prefix}:repeat")],
         [("⏹ Остановить отправку", f"b:{prefix}:repeat_stop")],
         [("🛑 Стоп движения", f"b:{prefix}:halt"), ("📍 Координаты", f"b:{prefix}:coords")],
@@ -593,7 +594,7 @@ async def repeat_action(update, context, number, action):
         return
     context.user_data.clear()
     context.user_data.update(step="repeat_text", repeat_number=number, repeat_batch=context.bot_data["batch"])
-    await update.effective_message.reply_text("Введите обычный текст для отправки на сервере, где это разрешено.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+    await update.effective_message.reply_text("Введите обычный текст или VIP-команду > /v привет всем. Используйте только там, где периодическая отправка разрешена.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
 
 
 async def receive_repeat(update, context, value):
@@ -605,8 +606,10 @@ async def receive_repeat(update, context, value):
         await update.effective_message.reply_text("Бот недоступен. Откройте статус заново.", reply_markup=menu())
         return
     if data["step"] == "repeat_text":
+        if value.startswith(">"):
+            value = value[1:].strip()
         if not rakbot.valid_repeat_text(value):
-            await update.effective_message.reply_text("Введите обычный текст до 240 байт UTF-8, без команд и переносов.")
+            await update.effective_message.reply_text("Введите текст или > /v сообщение, до 240 байт UTF-8, без переносов.")
             return
         data.update(step="repeat_interval", repeat_text=value)
         await update.effective_message.reply_text(f"Введите интервал в секундах ({rakbot.REPEAT_MIN}–{rakbot.REPEAT_MAX}).")
@@ -713,6 +716,12 @@ async def show_control(update, context, number, action):
     character = details.get("character") or {}
     if action == "control":
         await update.effective_message.reply_text(title + "\nВыберите действие:" + (f"\nПоследний результат: {result}" if result else ""), reply_markup=markup)
+        return
+    if action == "promo":
+        if not repeat_ready(entry) or any_repeat_busy(context):
+            await update.effective_message.reply_text("Дождитесь спавна и остановите периодическую отправку.", reply_markup=markup)
+            return
+        await queue_control(update, context, entry, number, action)
         return
     if action in ("halt", "players", "inventory"):
         if action == "inventory" and details.get("inventory") is not None:
@@ -826,7 +835,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             return
         context.args = [parts[2]]
         handler = {"status": status_command, "logs": logs_command, "stop": stop_command}.get(parts[3])
-        if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog") and len(parts) == 4:
+        if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog", "promo") and len(parts) == 4:
             await show_control(update, context, parts[2], parts[3])
         elif parts[3] in ("repeat", "repeat_stop") and len(parts) == 4:
             await repeat_action(update, context, parts[2], parts[3])

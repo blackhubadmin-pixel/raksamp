@@ -29,7 +29,12 @@ REPEAT_COUNT_MAX = 100
 
 
 def valid_repeat_text(value):
-    return isinstance(value, str) and 1 <= len(value.encode("utf-8")) <= 240 and bool(value.strip()) and not value.lstrip().startswith("/") and all(ch.isprintable() for ch in value)
+    if not isinstance(value, str) or not 1 <= len(value.encode("utf-8")) <= 240 or not all(ch.isprintable() for ch in value):
+        return False
+    value = value.strip()
+    if value.startswith("/"):
+        return bool(re.fullmatch(r"/v +\S.*", value))
+    return bool(value)
 
 
 def process_identity(pid):
@@ -278,6 +283,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     repeat_request = status.with_name("repeat_request.json")
     repeat_file = status.with_name("repeat_state.json")
     repeat = None
+    promo = None
+    promo_attempted = False
     events = deque(maxlen=12)
     lock = Lock()
     spawn_options = None
@@ -619,7 +626,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     signal.signal(signal.SIGINT, stop)
 
     def execute_control(api, auth_state):
-        nonlocal control_result, players_view
+        nonlocal control_result, players_view, promo, promo_attempted
         if not control_request.exists():
             return
         try:
@@ -635,7 +642,17 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 raise ValueError("Авторизация ещё не завершена")
             action = job["action"]
             value = job.get("value")
-            if action == "chat":
+            if action == "promo":
+                if promo_attempted or promo is not None:
+                    raise ValueError("Промокоды уже запускались в этом процессе")
+                if not spawn_queued or repeat is not None:
+                    raise ValueError("Дождитесь спавна и остановите периодическую отправку")
+                promo_attempted = True
+                promo = {"index": 0, "stage": "open", "deadline": time.monotonic() + 20}
+                result = "Запущена последовательность промокодов"
+            elif promo is not None:
+                raise ValueError("Сначала дождитесь окончания промокодов")
+            elif action == "chat":
                 if not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 240:
                     raise ValueError("Некорректный текст")
                 manual_sendchat(value)
@@ -700,6 +717,110 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             control_result = clean(result)
             note(control_result)
 
+    def execute_promo(api, auth_state):
+        nonlocal promo, control_result
+        if promo is None:
+            return
+
+        def finish(message):
+            nonlocal promo, control_result
+            promo = None
+            with lock:
+                control_result = message
+                note(message)
+
+        def normalize(value):
+            return " ".join(re.sub(r"\{[0-9A-Fa-f]{6,8}\}", "", str(value or "")).casefold().split())
+
+        def advance(stage):
+            promo.update(stage=stage, deadline=time.monotonic() + 20)
+
+        try:
+            if auth_state not in ("authenticated", "submitted") or not spawn_queued:
+                finish("Промокоды: соединение или спавн потерян")
+                return
+            now = time.monotonic()
+            if now > promo["deadline"]:
+                finish("Промокоды: тайм-аут этапа " + promo["stage"] + "; проверьте диалоги")
+                return
+            codes = ("lux#promo", "testik")
+            dialog = api.GetDialog() or {}
+            key = (dialog.get("dialog_id"), dialog.get("updated_at"))
+            active = key[0] not in (None, -1, 65535)
+            stage = promo["stage"]
+            if stage == "open":
+                # Never answer a dialog already open before the command.
+                if active and not promo.get("allow_stale"):
+                    finish("Промокоды: закройте текущий диалог перед запуском")
+                    return
+                promo["previous"] = key
+                manual_sendchat("/promo")
+                advance("menu")
+                return
+            fresh = active and key != promo.get("previous")
+            if stage == "result":
+                if now < promo["not_before"]:
+                    return
+                if fresh:
+                    title = normalize(dialog.get("dialog_title"))
+                    info = normalize(dialog.get("dialog_info"))
+                    if dialog.get("dialog_style") == 0 and ("промокод" in title + " " + info):
+                        if normalize(dialog.get("dialog_button1")) not in ("ок", "ok", "закрыть", "понятно", "далее", "принять"):
+                            finish("Промокоды: неизвестная кнопка результата; проверьте диалог")
+                            return
+                        if not api.SendDialogResponse(r=1, i=""):
+                            finish("Промокоды: не удалось закрыть результат")
+                            return
+                        promo["previous"] = key
+                    else:
+                        finish("Промокоды: неожиданный диалог после ввода; проверьте результат")
+                        return
+                promo["index"] += 1
+                if promo["index"] == len(codes):
+                    finish("Промокоды lux#promo и testik отправлены; активацию проверьте в чате")
+                else:
+                    promo["allow_stale"] = True
+                    advance("open")
+                return
+            if not fresh:
+                return
+            style = dialog.get("dialog_style")
+            title = normalize(dialog.get("dialog_title"))
+            info = normalize(dialog.get("dialog_info"))
+            if stage == "menu":
+                if style in (2, 4, 5):
+                    rows = str(dialog.get("dialog_info") or "").split("\n")
+                    if style == 5:
+                        rows = rows[1:]
+                    matches = [i for i, row in enumerate(rows)
+                               if normalize(row.split("\t")[0]) == "активировать промокод"]
+                    if len(matches) != 1:
+                        finish("Промокоды: пункт «Активировать промокод» не найден однозначно")
+                        return
+                    sent = api.SendDialogResponse(r=1, l=matches[0])
+                elif style == 0 and normalize(dialog.get("dialog_button1")) == "активировать промокод":
+                    sent = api.SendDialogResponse(r=1, i="")
+                else:
+                    finish("Промокоды: неизвестный формат меню")
+                    return
+                if not sent:
+                    finish("Промокоды: выбор меню не отправлен")
+                    return
+                promo["previous"] = key
+                advance("input")
+            elif stage == "input":
+                if style != 1 or "промокод" not in title + " " + info:
+                    finish("Промокоды: ожидаемое поле ввода не найдено")
+                    return
+                if not api.SendDialogResponse(r=1, i=codes[promo["index"]]):
+                    finish("Промокоды: код не отправлен")
+                    return
+                promo["previous"] = key
+                promo["not_before"] = now + 4
+                advance("result")
+        except Exception as exc:
+            finish("Промокоды: ошибка " + type(exc).__name__)
+
     def publish_repeat():
         write_json_atomic(repeat_file, {"supported": True, "active": repeat is not None,
                                         "remaining": repeat["remaining"] if repeat else 0})
@@ -722,7 +843,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     with lock:
                         note("Периодическая отправка остановлена")
                 elif (repeat is None and isinstance(job, dict) and auth_state in ("authenticated", "submitted")
-                      and spawn_queued and valid_repeat_text(job.get("text"))
+                      and spawn_queued and promo is None and valid_repeat_text(job.get("text"))
                       and type(job.get("interval")) is int and REPEAT_MIN <= job["interval"] <= REPEAT_MAX
                       and type(job.get("count")) is int and 1 <= job["count"] <= REPEAT_COUNT_MAX
                       and 0 <= time.time() - job.get("time", 0) <= 15):
@@ -849,6 +970,11 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             if bot.session.is_reconnecting():
                 if repeat is not None:
                     clear_repeat()
+                if promo is not None:
+                    promo = None
+                    with lock:
+                        control_result = "Промокоды прерваны переподключением"
+                        note(control_result)
                 report("connecting")
             elif network_failure is not None:
                 report(network_failure)
@@ -901,6 +1027,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                             with lock:
                                 note("Пролог: ошибка подтверждения (" + type(exc).__name__ + ")")
                 execute_control(bot.api, auth_state)
+                execute_promo(bot.api, auth_state)
                 execute_repeat(bot.api, auth_state)
                 api = bot.api
                 dialog = api.GetDialog()

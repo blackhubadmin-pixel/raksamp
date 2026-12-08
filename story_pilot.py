@@ -41,7 +41,16 @@ def select_story_target(task, checkpoint, race_checkpoint, labels,
         if any(math.dist(target, npc) <= 8 for npc in matches):
             marker_targets.add(target)
     if len(marker_targets) == 1:
-        return (*next(iter(marker_targets)), 0.75), "метка карты 85 — Дядя Слава"
+        marker = next(iter(marker_targets))
+        nearby_npcs = [npc for npc in matches if math.dist(marker, npc) <= 8]
+        # Once at the map marker, approach the matching NPC itself.
+        # Continue toward the NPC rather than oscillating between both points.
+        if len(nearby_npcs) == 1 and finite_coords(player_position, 3):
+            npc = nearby_npcs[0]
+            if (math.dist(player_position[:3], marker) <= 1.25
+                    or math.dist(player_position[:3], npc) <= math.dist(marker, npc) + 0.5):
+                return (*npc, 0.5), "подход непосредственно к Дяде Славе"
+        return (*marker, 0.75), "метка карты 85 — Дядя Слава"
     if len(marker_targets) > 1:
         return None, None
     if len(matches) == 1:

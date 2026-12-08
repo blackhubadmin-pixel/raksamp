@@ -131,6 +131,53 @@ class Cluster:
         await asyncio.gather(*(self.stop_process(entry) for entry in self.shared["bots"].values()))
         self.run_id = None
 
+    def list_accounts(self):
+        accounts = []
+        for number, entry in sorted(self.shared.get("bots", {}).items()):
+            if type(number) is not int or not 1 <= number <= 999999999:
+                continue
+            details = self.account_snapshot(entry)
+            accounts.append({"number": number, "nick": str(entry.get("nick", ""))[:40],
+                             "active": entry["process"].poll() is None,
+                             "state": str(details.get("state", "connecting"))[:80]})
+        return {"batch": self.shared.get("batch"), "accounts": accounts}
+
+    @staticmethod
+    def account_snapshot(entry):
+        try:
+            value = json.loads(entry["status"].read_text())
+            return value if isinstance(value, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def find_account(self, batch, number):
+        if batch != self.shared.get("batch") or not re.fullmatch(r"[0-9]{1,9}", number):
+            return None
+        return self.shared.get("bots", {}).get(int(number))
+
+    def account_details(self, number, entry):
+        details = self.account_snapshot(entry)
+        character = details.get("character")
+        if not isinstance(character, dict):
+            character = {}
+        # Only expose selected fields; never return profile files, credentials or arbitrary interface JSON.
+        events = details.get("events", [])
+        if not isinstance(events, list):
+            events = []
+        return {
+            "number": int(number), "nick": str(entry.get("nick", ""))[:40],
+            "endpoint": str(entry.get("endpoint", ""))[:80],
+            "active": entry["process"].poll() is None,
+            "state": details.get("state", "connecting"),
+            "client_version": details.get("client_version"),
+            "tutorial": details.get("tutorial"),
+            "promo_sent_count": details.get("promo_sent_count"),
+            "position": details.get("position"),
+            "character": {key: character.get(key) for key in ("position", "health", "armour", "money", "skin", "interior", "sync")},
+            "repeat_active": rakbot.repeat_busy(entry["status"]),
+            "events": [str(item)[:300] for item in events[-12:] if isinstance(item, str)],
+        }
+
     async def serve(self):
         if self.role != "worker":
             return
@@ -165,8 +212,38 @@ class Cluster:
             except (ValueError, TypeError):
                 return web.json_response({"error": "Invalid request"}, status=400)
 
+        async def accounts(request):
+            return web.json_response(self.list_accounts(), headers={"Cache-Control": "no-store"})
+
+        async def account(request):
+            number = request.match_info["number"]
+            entry = self.find_account(request.match_info["batch"], number)
+            if entry is None:
+                return web.json_response({"error": "Stale account"}, status=404)
+            return web.json_response(self.account_details(number, entry), headers={"Cache-Control": "no-store"})
+
+        async def account_stop(request):
+            entry = self.find_account(request.match_info["batch"], request.match_info["number"])
+            if entry is None:
+                return web.json_response({"error": "Stale account"}, status=404)
+            await self.stop_process(entry)
+            return web.json_response({"accepted": entry["process"].poll() is not None})
+
+        async def account_repeat_stop(request):
+            entry = self.find_account(request.match_info["batch"], request.match_info["number"])
+            if entry is None or entry["process"].poll() is not None:
+                return web.json_response({"error": "Stale account"}, status=404)
+            if not rakbot.repeat_status(entry["status"]).get("supported"):
+                return web.json_response({"error": "Unsupported worker"}, status=409)
+            rakbot.write_json_atomic(entry["status"].with_name("repeat_request.json"), {"stop": True})
+            return web.json_response({"accepted": True})
+
         app = web.Application(middlewares=[auth], client_max_size=4096)
-        app.add_routes([web.get("/cluster/status", status), web.post("/cluster/start", start), web.post("/cluster/stop", stop)])
+        app.add_routes([web.get("/cluster/status", status), web.post("/cluster/start", start), web.post("/cluster/stop", stop),
+                        web.get("/cluster/accounts", accounts),
+                        web.get("/cluster/accounts/{batch}/{number}", account),
+                        web.post("/cluster/accounts/{batch}/{number}/stop", account_stop),
+                        web.post("/cluster/accounts/{batch}/{number}/repeat_stop", account_repeat_stop)])
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         await web.TCPSite(self.runner, "0.0.0.0", int(os.getenv("PORT", "8000"))).start()

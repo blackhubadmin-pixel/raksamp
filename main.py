@@ -131,6 +131,7 @@ def menu():
     ]
     if os.getenv("CLUSTER_ROLE", "").strip().lower() == "master":
         rows += [[("🖥 Узлы и общая RAM", "cluster_status")],
+                 [("👥 Аккаунты Worker", "remote_accounts")],
                  [("Запустить тестовые клиенты", "cluster_start"), ("Остановить тестовые клиенты", "cluster_stop")]]
     return keyboard(rows)
 
@@ -912,6 +913,101 @@ async def show_control(update, context, number, action):
         await update.effective_message.reply_text(message[offset:offset + 3000], reply_markup=markup if offset + 3000 >= len(message) else None)
 
 
+async def remote_account_action(update, context, action):
+    cluster = context.bot_data.get("cluster")
+    if cluster is None or cluster.role != "master":
+        return
+    context.user_data.clear()
+    message = update.effective_message
+    if action == "remote_accounts":
+        rows = [[(f"Worker #{i + 2}", f"remote:list:{i}:0")] for i in range(len(cluster.urls))]
+        rows.append([("↩ Меню", "menu")])
+        await message.reply_text("Выберите контейнер Worker." if cluster.urls else "Нет настроенных Worker. Проверьте CLUSTER_WORKERS.",
+                                 reply_markup=keyboard(rows))
+        return
+    parts = action.split(":")
+    if len(parts) < 4 or not re.fullmatch(r"[0-9]", parts[2]):
+        return
+    index = int(parts[2])
+    if not 0 <= index < len(cluster.urls):
+        await message.reply_text("Узел не найден.", reply_markup=menu())
+        return
+    url = cluster.urls[index]
+    kind = parts[1]
+    if kind == "list" and len(parts) == 4 and re.fullmatch(r"[0-9]{1,5}", parts[3]):
+        result = await cluster.request(url, "accounts")
+        if not result or not re.fullmatch(r"[0-9a-f]{8}", str(result.get("batch", ""))) or not isinstance(result.get("accounts"), list):
+            await message.reply_text(f"Worker #{index + 2} недоступен или использует старую версию.", reply_markup=menu())
+            return
+        batch = result["batch"]
+        accounts = [item for item in result["accounts"] if isinstance(item, dict)
+                    and type(item.get("number")) is int and 1 <= item["number"] <= 999999999]
+        page = min(int(parts[3]), max(0, (len(accounts) - 1) // 10))
+        rows = []
+        for item in accounts[page * 10:(page + 1) * 10]:
+            icon = "🟢" if item.get("active") else "⚪"
+            rows.append([(f"{icon} #{item['number']} {str(item.get('nick', ''))[:40]}",
+                          f"remote:view:{index}:{batch}:{item['number']}")])
+        nav = []
+        if page:
+            nav.append(("◀", f"remote:list:{index}:{page - 1}"))
+        if (page + 1) * 10 < len(accounts):
+            nav.append(("▶", f"remote:list:{index}:{page + 1}"))
+        if nav:
+            rows.append(nav)
+        rows += [[("🔄 Обновить список", f"remote:list:{index}:{page}")], [("↩ Узлы", "remote_accounts"), ("↩ Меню", "menu")]]
+        await message.reply_text(f"Worker #{index + 2}: {len(accounts)} аккаунтов. Страница {page + 1}.", reply_markup=keyboard(rows))
+        return
+    if len(parts) != 5 or not re.fullmatch(r"[0-9a-f]{8}", parts[3]) or not re.fullmatch(r"[0-9]{1,9}", parts[4]):
+        return
+    if kind not in ("view", "logs", "confirm", "stop", "repeat_stop"):
+        return
+    batch, number = parts[3:]
+    suffix = f"{index}:{batch}:{number}"
+    endpoint = f"accounts/{batch}/{number}"
+    back = [("↩ Аккаунты", f"remote:list:{index}:0"), ("↩ Меню", "menu")]
+    rows = [[("🔄 Обновить", f"remote:view:{suffix}"), ("📋 Логи", f"remote:logs:{suffix}")],
+            [("⏹ Остановить аккаунт", f"remote:confirm:{suffix}")],
+            [("⏹ Остановить периодические сообщения", f"remote:repeat_stop:{suffix}")], back]
+    if kind in ("stop", "repeat_stop"):
+        result = await cluster.request(url, endpoint + "/" + kind, {})
+        if result and result.get("accepted") is True:
+            text = "Аккаунт остановлен." if kind == "stop" else "Запрос остановки периодических сообщений передан."
+        else:
+            text = "Узел не подтвердил действие. Проверьте состояние аккаунта."
+        await message.reply_text(text, reply_markup=keyboard(rows))
+        return
+    result = await cluster.request(url, endpoint)
+    if not result:
+        await message.reply_text("Аккаунт недоступен или список устарел. Откройте список заново.", reply_markup=keyboard([back]))
+        return
+    title = f"Worker #{index + 2} — аккаунт #{number}: {str(result.get('nick', ''))[:40]}"
+    if kind == "confirm":
+        await message.reply_text(title + "\nОстановить именно этот игровой процесс?",
+                                 reply_markup=keyboard([[("Да, остановить", f"remote:stop:{suffix}")],
+                                                        [("↩ Отмена", f"remote:view:{suffix}")]]))
+        return
+    if kind == "logs":
+        events = result.get("events", [])
+        content = "\n".join(str(item) for item in events) if isinstance(events, list) else ""
+        await message.reply_text(title + "\n" + (content[:3400] or "Событий пока нет."), reply_markup=keyboard(rows))
+        return
+    char = result.get("character")
+    if not isinstance(char, dict):
+        char = {}
+    values = {"Сервер": result.get("endpoint"), "Состояние": result.get("state"),
+              "Процесс": "работает" if result.get("active") else "остановлен",
+              "Версия": result.get("client_version"), "Пролог": result.get("tutorial"),
+              "Промокодов отправлено": result.get("promo_sent_count"),
+              "Позиция сервера": result.get("position"), "Позиция движка": char.get("position"),
+              "Здоровье": char.get("health"), "Броня": char.get("armour"),
+              "Баланс": char.get("money"), "Скин": char.get("skin"),
+              "Интерьер": char.get("interior"), "Синхронизация": char.get("sync"),
+              "Периодическая отправка": "активна или в очереди" if result.get("repeat_active") else "нет"}
+    text = "\n".join(f"{key}: {value if value is not None else 'нет данных'}" for key, value in values.items())
+    await message.reply_text(title + "\n" + text[:3400], reply_markup=keyboard(rows))
+
+
 async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     if not allowed(update) or update.effective_chat is None or update.effective_chat.type != "private":
@@ -945,6 +1041,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         data = context.user_data
         if data.get("step") == "password" and rakbot.profile_path(data["ip"], data["port"], data["pending_nick"]).is_file():
             await accept_password(update, context, None)
+    elif action == "remote_accounts" or action.startswith("remote:"):
+        await remote_account_action(update, context, action)
     elif action in ("cluster_status", "cluster_start", "cluster_stop"):
         cluster = context.bot_data.get("cluster")
         if cluster is None or cluster.role != "master":

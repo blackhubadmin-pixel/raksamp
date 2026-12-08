@@ -33,6 +33,22 @@ class StoryTests(unittest.TestCase):
         self.assertEqual(select_story_target("Подойти к магазину", None, None, [label]),
                          (None, None))
 
+    def test_slava_marker_matches_multiline_label(self):
+        labels = [
+            {"text": "{ffff00}Дядя Слава\n{ffffff}Подойдите для взаимодействия",
+             "position": p, "attached": False}
+            for p in ([1792.5189,2530.3308,14.5505],
+                      [2751.7431640625,-2441.91943359375,21.813438415527344],
+                      [-2169.1899,1548.7900,9.88])
+        ]
+        marker = [2749.426025390625,-2441.76904296875,21.813438415527344]
+        pos = [2742.06298828125,-2445.180419921875,21.813438415527344]
+        result = select_story_target("Подойти к дяде Славе", None, None,
+                                     labels, [{"type":85,"position":marker}], pos)
+        self.assertEqual(result, ((*marker, 0.75), "метка карты 85 — Дядя Слава"))
+        self.assertEqual(select_story_target("Подойти к дяде Славе", None, None,
+                         labels, [{"type":85,"position":[0,0,0]}], None), (None,None))
+
     def test_checkpoint_once(self):
         p, api = StoryPilot(True), FakeAPI()
         for _ in range(2):

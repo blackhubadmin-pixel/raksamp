@@ -1,5 +1,5 @@
 import unittest
-from story_pilot import StoryPilot, select_story_target
+from story_pilot import StoryPilot, select_story_target, stage_kind
 
 class FakeAPI:
     def __init__(self):
@@ -53,6 +53,27 @@ class StoryTests(unittest.TestCase):
                              ((*npc, 0.5), "подход непосредственно к Дяде Славе"))
         self.assertEqual(select_story_target("Подойти к дяде Славе", None, None,
                          labels, [{"type":85,"position":[0,0,0]}], None), (None,None))
+
+    def test_observed_stages(self):
+        self.assertEqual(stage_kind("Сесть в «ласточку» Дяди Славы"), "vehicle_entry")
+        self.assertEqual(stage_kind("Отправиться в Арзамас"), "drive")
+        self.assertEqual(stage_kind("Перекусить в уличном киоске"), "walk")
+        self.assertEqual(stage_kind("Сдайте руду на ленту"), "work")
+
+    def test_observed_pedestrian_marker(self):
+        icon = {"type": 85, "position": [10, 0, 0]}
+        args = ("Перекусить в уличном киоске", None, None, [])
+        self.assertEqual(select_story_target(*args, [icon], [0,0,0]),
+                         ((10,0,0,0.75), "ближняя метка карты 85"))
+        self.assertEqual(select_story_target(*args, [icon], [100,0,0]), (None,None))
+        self.assertEqual(select_story_target(*args, [icon, dict(icon, position=[11,0,0])], [0,0,0]), (None,None))
+
+    def test_drive_not_straight_line(self):
+        p, api = StoryPilot(True), FakeAPI()
+        p.tick(api, "Подойти к дяде Славе", None, None, set(), False)
+        p.tick(api, "Отправиться в Арзамас", (100,200,0,2), None, set(), False)
+        self.assertEqual(api.moves, [])
+        self.assertIn("дорожный маршрут", p.status)
 
     def test_checkpoint_once(self):
         p, api = StoryPilot(True), FakeAPI()

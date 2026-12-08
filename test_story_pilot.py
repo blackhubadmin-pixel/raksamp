@@ -12,6 +12,9 @@ class FakeAPI:
     def MoveToCoord(self, *args, **kwargs): self.moves.append(args)
     def StopMoveToCoord(self): pass
     def send_npc_dialog_response(self, key): self.answers.append(key)
+    def SendDialogResponse(self, **kwargs):
+        self.answers.append(kwargs)
+        return True
 
 class StoryTests(unittest.TestCase):
     def test_checkpoint_once(self):
@@ -19,6 +22,34 @@ class StoryTests(unittest.TestCase):
         for _ in range(2):
             p.tick(api, "Подойти к дяде Славе", (10, 20, 0, 2), None, set(), False)
         self.assertEqual(api.moves, [(10, 20, 0)])
+    def test_empty_dialog_does_not_block_checkpoint(self):
+        p, api = StoryPilot(True), FakeAPI()
+        api.dialog = dict(dialog_id=42, dialog_style=0, dialog_title="",
+                          dialog_info="", dialog_button1="", dialog_button2="")
+        p.tick(api, "Подойти к дяде Славе", (10, 20, 0, 2), None, set(), False)
+        self.assertEqual(api.moves, [(10, 20, 0)])
+        self.assertEqual(api.answers, [])
+
+    def test_untitled_continue_once(self):
+        p, api = StoryPilot(True), FakeAPI()
+        api.dialog = dict(dialog_id=43, dialog_style=0, dialog_title="",
+                          dialog_info="Начальное задание", dialog_button1="Далее",
+                          dialog_button2="", updated_at=1)
+        for _ in range(2):
+            p.tick(api, "Подойти к дяде Славе", None, None, set(), False)
+        self.assertEqual(api.answers, [dict(r=1, i="")])
+
+    def test_unknown_dialog_does_not_guess(self):
+        p, api = StoryPilot(True), FakeAPI()
+        api.dialog = dict(dialog_id=44, dialog_style=0, dialog_title="",
+                          dialog_info="Выберите вариант", dialog_button1="Да",
+                          dialog_button2="Нет")
+        p.tick(api, "Подойти к дяде Славе", (10, 20, 0, 2), None, set(), False)
+        self.assertEqual(api.answers, [])
+        self.assertEqual(api.moves, [])
+        self.assertIn("ID=44", p.status)
+        self.assertIn("да / нет", p.status)
+
     def test_no_unrelated_quest(self):
         p, api = StoryPilot(True), FakeAPI()
         p.tick(api, "Подойти к магазину", (10, 20, 0, 2), None, set(), False)

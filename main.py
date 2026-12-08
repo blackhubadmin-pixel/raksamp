@@ -424,6 +424,11 @@ def format_status(number, entry):
         message += "\nПролог: ожидание начального задания и отправки регистрации."
     elif tutorial == "skip_attempted":
         message += "\nПролог: /stopq передана движку; ожидается окно подтверждения."
+    elif tutorial == "finished":
+        message += "\nПролог: прекращение подтверждено сервером."
+        if details.get("cuffsoff_sent"):
+            message += "\n/cuffsoff: команда отправлена (результат не подтверждён)."
+        message += f"\nПромокоды: отправлено {details.get('promo_sent_count', 0)}/2."
     elif tutorial == "confirmation_sent":
         message += "\nПролог: «Прекратить» отправлено; выход ещё не подтверждён сервером."
     elif tutorial == "confirmation_failed":

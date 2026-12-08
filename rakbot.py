@@ -305,7 +305,10 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     repeat_file = status.with_name("repeat_state.json")
     repeat = None
     promo = None
-    promo_attempted = False
+    promo_next_index = 0
+    promo_auto_started = False
+    cuffsoff_sent = False
+    tutorial_finished = False
     events = deque(maxlen=12)
     lock = Lock()
     spawn_options = None
@@ -359,13 +362,26 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             return [text for item in value[:20] for text in strings(item, depth + 1)][:20]
         return []
 
+    def observe_tutorial_end(text):
+        nonlocal tutorial_finished, tutorial_quest_active
+        normalized = " ".join(re.sub(r"\{[0-9A-Fa-f]{6,8}\}", "", str(text or "")).casefold().split())
+        if "прохождение пролога прекращено" not in normalized:
+            return
+        with lock:
+            if tutorial_skip_attempted and not tutorial_finished:
+                tutorial_finished = True
+                tutorial_quest_active = False
+                note("Пролог: сервер подтвердил прекращение")
+
     @emitter.on("onShowChat", sync=True)
     def on_chat(api, message):
+        observe_tutorial_end(message)
         with lock:
             recent_text.append("Чат: " + clean(message))
 
     @emitter.on("OnGameText", sync=True)
     def on_game_text(api, style, duration, text):
+        observe_tutorial_end(text)
         with lock:
             recent_text.append("GameText: " + clean(text))
 
@@ -404,10 +420,12 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
 
     @emitter.on("onNotification", sync=True)
     def on_notification(api, text, button, has_button):
+        observe_tutorial_end(text)
         set_screen("Уведомление", text, (button,) if has_button else ())
 
     @emitter.on("onCallNotification", sync=True)
     def on_call_notification(api, header, text, button, notification_type):
+        observe_tutorial_end(f"{header or ''} {text or ''}")
         set_screen("Боковое уведомление", f"{header}\n{text}", (button,))
 
     @emitter.on("OnFreeze", sync=True)
@@ -442,6 +460,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     @emitter.on("onQuestTask", sync=True)
     def on_quest(api, text):
         nonlocal tutorial_seen, tutorial_quest_active
+        observe_tutorial_end(text)
         set_screen("Задание", text)
         with lock:
             tutorial_quest_active = " ".join(str(text).casefold().split()) == "подойти к дяде славе"
@@ -474,6 +493,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         nonlocal tutorial_quest_active
         if interface_id == InterfaceID.AUTH or not isinstance(data, dict):
             return
+        if interface_id in (InterfaceID.NOTIFICATION, InterfaceID.CALL_NOTIFICATION, InterfaceID.QUEST_TASK):
+            for value in strings(data):
+                observe_tutorial_end(value)
         names = {InterfaceID.NPC_DIALOG: "NPC", InterfaceID.DIALOG_NPC: "Реплика NPC",
                  InterfaceID.NOTIFICATION: "Уведомление", InterfaceID.CALL_NOTIFICATION: "Боковое уведомление",
                  InterfaceID.QUEST_TASK: "Задание", InterfaceID.CINEMATIC: "Катсцена",
@@ -608,7 +630,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     def on_disconnect(api):
         nonlocal spawn_options, spawn_queued, server_position, network_failure, last_failure
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_skip_attempted, tutorial_skip_error
-        nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
+        nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent, tutorial_finished, cuffsoff_sent
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
         with lock:
             frozen = checkpoint = inventory = character = control_result = players_view = None
@@ -619,6 +641,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             tutorial_skip_error = False
             tutorial_confirmation_attempted = False
             tutorial_confirmation_sent = False
+            tutorial_finished = False
+            cuffsoff_sent = False
             if network_failure is None:
                 network_failure = "disconnected"
                 stage = connection_stage
@@ -647,7 +671,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     signal.signal(signal.SIGINT, stop)
 
     def execute_control(api, auth_state):
-        nonlocal control_result, players_view, promo, promo_attempted
+        nonlocal control_result, players_view, promo, promo_auto_started
         if not control_request.exists():
             return
         try:
@@ -664,12 +688,16 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             action = job["action"]
             value = job.get("value")
             if action == "promo":
-                if promo_attempted or promo is not None:
-                    raise ValueError("Промокоды уже запускались в этом процессе")
+                if promo is not None:
+                    raise ValueError("Промокоды уже выполняются")
+                if promo_next_index >= 2:
+                    raise ValueError("Оба кода уже отправлены в этом процессе; проверьте ответ сервера")
+                if (mode == "auto" or tutorial_seen) and not tutorial_finished:
+                    raise ValueError("Ожидается подтверждение прекращения пролога")
                 if not spawn_queued or repeat is not None:
                     raise ValueError("Дождитесь спавна и остановите периодическую отправку")
-                promo_attempted = True
-                promo = {"index": 0, "stage": "open", "deadline": time.monotonic() + 20}
+                promo_auto_started = True
+                promo = {"index": promo_next_index, "stage": "open", "deadline": time.monotonic() + 20}
                 result = "Запущена последовательность промокодов"
             elif promo is not None:
                 raise ValueError("Сначала дождитесь окончания промокодов")
@@ -739,7 +767,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             note(control_result)
 
     def execute_promo(api, auth_state):
-        nonlocal promo, control_result
+        nonlocal promo, control_result, promo_next_index
         if promo is None:
             return
 
@@ -770,12 +798,12 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             active = key[0] not in (None, -1, 65535)
             stage = promo["stage"]
             if stage == "open":
-                # Never answer a dialog already open before the command.
-                if active and not promo.get("allow_stale"):
-                    finish("Промокоды: закройте текущий диалог перед запуском")
-                    return
+                # GetDialog caches the last dialog even after a response.
+                # Only react to a new dialog after sending /promo.
                 promo["previous"] = key
                 manual_sendchat("/promo")
+                with lock:
+                    note("Промокоды: /promo передана движку")
                 advance("menu")
                 return
             fresh = active and key != promo.get("previous")
@@ -786,7 +814,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     title = normalize(dialog.get("dialog_title"))
                     info = normalize(dialog.get("dialog_info"))
                     if dialog.get("dialog_style") == 0 and ("промокод" in title + " " + info):
-                        if normalize(dialog.get("dialog_button1")) not in ("ок", "ok", "закрыть", "понятно", "далее", "принять"):
+                        if normalize(dialog.get("dialog_button1")) not in ("ок", "ok", "закрыть", "понятно", "далее", "принять", "хорошо"):
                             finish("Промокоды: неизвестная кнопка результата; проверьте диалог")
                             return
                         if not api.SendDialogResponse(r=1, i=""):
@@ -796,11 +824,10 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     else:
                         finish("Промокоды: неожиданный диалог после ввода; проверьте результат")
                         return
-                promo["index"] += 1
+                promo["index"] = promo_next_index
                 if promo["index"] == len(codes):
                     finish("Промокоды lux#promo и testik отправлены; активацию проверьте в чате")
                 else:
-                    promo["allow_stale"] = True
                     advance("open")
                 return
             if not fresh:
@@ -808,13 +835,16 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             style = dialog.get("dialog_style")
             title = normalize(dialog.get("dialog_title"))
             info = normalize(dialog.get("dialog_info"))
+            if stage == "menu" and style == 1 and "промокод" in title + " " + info:
+                # The server may show the input directly for the first activation.
+                stage = "input"
             if stage == "menu":
                 if style in (2, 4, 5):
                     rows = str(dialog.get("dialog_info") or "").split("\n")
                     if style == 5:
                         rows = rows[1:]
                     matches = [i for i, row in enumerate(rows)
-                               if normalize(row.split("\t")[0]) == "активировать промокод"]
+                               if re.fullmatch(r"(?:#?\d+[.)]?\s+)?активировать промокод", normalize(row.split("\t")[0]))]
                     if len(matches) != 1:
                         finish("Промокоды: пункт «Активировать промокод» не найден однозначно")
                         return
@@ -836,8 +866,11 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 if not api.SendDialogResponse(r=1, i=codes[promo["index"]]):
                     finish("Промокоды: код не отправлен")
                     return
+                promo_next_index = promo["index"] + 1
+                with lock:
+                    note("Промокоды: код " + codes[promo["index"]] + " отправлен; ожидается ответ")
                 promo["previous"] = key
-                promo["not_before"] = now + 4
+                promo["not_before"] = now + 6
                 advance("result")
         except Exception as exc:
             finish("Промокоды: ошибка " + type(exc).__name__)
@@ -914,11 +947,13 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         tmp = status.with_suffix(".tmp")
         with lock:
             details = {"state": state, "failure": last_failure, "spawn_options": spawn_options,
-                       "tutorial": ("skip_error" if tutorial_skip_error else
+                       "tutorial": ("finished" if tutorial_finished else
+                                    "skip_error" if tutorial_skip_error else
                                     "confirmation_sent" if tutorial_confirmation_sent else
                                     "confirmation_failed" if tutorial_confirmation_attempted else
                                     "skip_attempted" if tutorial_skip_attempted else "waiting_quest")
                                    if tutorial_seen and mode == "auto" else None,
+                       "cuffsoff_sent": cuffsoff_sent, "promo_sent_count": promo_next_index,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events), "client_version": client_version,
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
@@ -1049,6 +1084,22 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                         except Exception as exc:
                             with lock:
                                 note("Пролог: ошибка подтверждения (" + type(exc).__name__ + ")")
+                if (mode == "auto" and tutorial_finished and spawn_queued
+                        and auth_state in ("submitted", "authenticated")):
+                    if not cuffsoff_sent:
+                        cuffsoff_sent = True
+                        try:
+                            manual_sendchat("/cuffsoff")
+                            with lock:
+                                note("Пролог: /cuffsoff передана движку")
+                        except Exception as exc:
+                            with lock:
+                                note("Пролог: ошибка /cuffsoff (" + type(exc).__name__ + ")")
+                    elif not promo_auto_started and promo is None and repeat is None and promo_next_index < 2:
+                        promo_auto_started = True
+                        promo = {"index": promo_next_index, "stage": "open", "deadline": time.monotonic() + 20}
+                        with lock:
+                            note("Промокоды: автоматический запуск после пролога")
                 execute_control(bot.api, auth_state)
                 execute_promo(bot.api, auth_state)
                 execute_repeat(bot.api, auth_state)

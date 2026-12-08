@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
 from story_pilot import StoryPilot, select_story_target, finite_coords
+from route_recorder import RouteRecorder
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
@@ -275,6 +276,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     status = profile.with_name("status.json")
     stopping = False
     story = StoryPilot(enabled=(mode in ("existing", "auto")))
+    route = RouteRecorder(profile.with_name("quest_route.json"))
+    last_route_position = None
     request = status.with_name("spawn_request.json")
     control_request = status.with_name("control_request.json")
     repeat_request = status.with_name("repeat_request.json")
@@ -316,10 +319,27 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     def clean(value):
         return str(value or "").replace(account["password"], "[скрыто]")[:1800]
 
+    def route_text(value):
+        value = clean(value)
+        # No raw credentials, mail addresses, or user-entered chat in exports.
+        return re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[скрыто]", value)
+
+    def record_dialog(dialog_id, style, title, info, button1, button2):
+        if style not in (0, 2, 4, 5):
+            return
+        parts = [route_text(v) for v in (title, info, button1, button2)]
+        if re.search(r"парол|авторизац|регистрац|код.{0,15}(?:вход|подтверж|восстанов)|password|login|auth|email|почт", " ".join(parts), re.I):
+            return
+        route.add("dialog", {"id": dialog_id, "style": style, "title": parts[0],
+                             "text": parts[1], "buttons": parts[2:]})
+
     def set_screen(key, text, choices=()):
         with lock:
             screen[key] = clean(text)
             buttons[key] = [clean(choice) for choice in choices if choice][:50]
+            if key in ("Задание", "NPC", "Реплика NPC", "Уведомление", "Боковое уведомление"):
+                route.add("screen", {"name": key, "text": route_text(text),
+                                     "buttons": [route_text(v) for v in buttons[key]]})
 
     def strings(value, depth=0):
         if depth > 4:
@@ -349,6 +369,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     @emitter.on("onShowDialog", sync=True)
     def on_dialog(api, dialog_id, style, title, info, button1, button2):
         set_screen("Диалог", f"{title or ''}\n{info or ''}", (button1, button2))
+        record_dialog(dialog_id, style, title, info, button1, button2)
 
     @emitter.on("OnShowTextDraw", sync=True)
     def on_textdraw(api, textdraw_id, info):
@@ -398,12 +419,14 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         nonlocal checkpoint
         with lock:
             checkpoint = [x, y, z, radius]
+            route.add("checkpoint", checkpoint)
 
     @emitter.on("OnDisableCheckpoint", sync=True)
     def on_checkpoint_off(api):
         nonlocal checkpoint
         with lock:
             checkpoint = None
+            route.add("checkpoint_removed", {})
 
     @emitter.on("OnSetRaceCheckpoint", sync=True)
     def on_race_checkpoint(api, checkpoint_type, position, next_position, radius):
@@ -412,23 +435,27 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             race_checkpoint = ([*position[:3], radius]
                                if finite_coords(position, 3) and type(radius) in (int, float)
                                and math.isfinite(radius) and radius > 0 else None)
+            route.add("race_checkpoint", race_checkpoint)
 
     @emitter.on("OnDisableRaceCheckpoint", sync=True)
     def on_race_checkpoint_off(api):
         nonlocal race_checkpoint
         with lock:
             race_checkpoint = None
+            route.add("race_checkpoint_removed", {})
 
     @emitter.on("onSetMapIcon", sync=True)
     def on_map_icon(api, icon_id, xyz, marker_type, style):
         if type(icon_id) is int and finite_coords(xyz, 3):
             with lock:
                 map_icons[icon_id] = {"position": list(xyz[:3]), "type": marker_type, "style": style}
+                route.add("map_icon", {"id": icon_id, **map_icons[icon_id]})
 
     @emitter.on("onRemoveMapIcon", sync=True)
     def on_remove_icon(api, icon_id):
         with lock:
             map_icons.pop(icon_id, None)
+            route.add("map_icon_removed", {"id": icon_id})
 
     @emitter.on("onCreate3DTextLabel", sync=True)
     def on_world_label(api, label_id, text, color, x, y, z, draw_distance, use_los,
@@ -456,6 +483,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     def on_move_end(api, movement, state):
         with lock:
             note("Движение завершено: " + clean(state))
+            route.add("movement_end", {"state": clean(state)})
 
     @emitter.on("onQuestTask", sync=True)
     def on_quest(api, text):
@@ -629,6 +657,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
         nonlocal frozen, checkpoint, race_checkpoint, inventory, character, control_result, players_view
         with lock:
+            route.stop("Соединение закрыто")
             story.reset_connection()
             race_checkpoint = None
             map_icons.clear()
@@ -669,7 +698,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     signal.signal(signal.SIGINT, stop)
 
     def execute_control(api, auth_state):
-        nonlocal control_result, players_view
+        nonlocal control_result, players_view, last_route_position
         if not control_request.exists():
             return
         try:
@@ -685,8 +714,32 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 raise ValueError("Авторизация ещё не завершена")
             action = job["action"]
             value = job.get("value")
-            if action in ("story_start", "story_stop"):
+            if action == "route_start":
+                if auth_state != "authenticated" and not (mode == "auto" and tutorial_seen):
+                    raise ValueError("Дождитесь входа или начала обучения")
+                if route.summary()["active"]:
+                    raise ValueError("Запись уже идёт")
+                story.pause(api, "Ручное прохождение: запись маршрута")
+                clear_repeat()
+                route.start()
+                last_route_position = None
+                with lock:
+                    route.add("initial", {
+                        "quest": route_text(screen.get("Задание")),
+                        "npc": route_text(screen.get("NPC")),
+                        "npc_buttons": [route_text(v) for v in buttons.get("NPC", [])],
+                        "checkpoint": checkpoint, "race_checkpoint": race_checkpoint,
+                        "map_icons": map_icons})
+                route.flush(force=True)
+                result = "Запись маршрута включена; управляйте вручную"
+            elif action == "route_stop":
+                route.stop()
+                route.flush(force=True)
+                result = "Запись завершена; скачайте JSON"
+            elif action in ("story_start", "story_stop"):
                 if action == "story_start":
+                    if route.summary()["active"]:
+                        raise ValueError("Сначала остановите запись маршрута")
                     story.resume()
                 else:
                     story.pause(api)
@@ -762,6 +815,10 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 result = "Ответ диалогу передан движку" if sent else "Ответ не отправлен"
             else:
                 raise ValueError("Неизвестное действие")
+            if action in ("walk", "halt", "npc", "textdraw", "dialog"):
+                route.add("manual_action", {"action": action, "value": value,
+                                            "dialog_id": job.get("dialog_id"),
+                                            "result": clean(result)})
         except Exception as exc:
             result = "Действие не выполнено: " + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
         with lock:
@@ -841,6 +898,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events), "client_version": client_version,
                        "story": clean(story.status),
+                       "route": route.summary(),
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
                        "race_checkpoint": race_checkpoint,
                        "map_icons": dict(list(map_icons.items())[-25:]),
@@ -983,6 +1041,14 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     "sync": api.getbotsyncstate(),
                     "dialog": safe_interface_value(dialog) if dialog else None,
                 }
+                if route.summary()["active"]:
+                    pos = character.get("position")
+                    if finite_coords(pos, 3):
+                        sample = (tuple(round(v, 2) for v in pos[:3]), character.get("sync"))
+                        if sample != last_route_position:
+                            route.add("position", {"xyz": sample[0], "mode": sample[1]})
+                            last_route_position = sample
+                route.flush()
                 report(auth_state)
             elif bot.session.is_handshake_recovery_pending():
                 report("connecting")
@@ -997,6 +1063,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         report("error")
         return 1
     finally:
+        route.stop("Процесс завершён")
+        route.flush(force=True)
         try:
             clear_repeat()
             repeat_request.unlink(missing_ok=True)

@@ -104,11 +104,18 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             await update.effective_message.reply_text("Введите обычный текст до 120 символов, без команд и переносов:")
             return
         data.update(step="repeat_interval", repeat_text=value)
-        await update.effective_message.reply_text("Введите интервал от 15 до 3600 секунд. До 5 отправок.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+        await update.effective_message.reply_text("Введите интервал от 15 до 3600 секунд.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
     elif data.get("step") == "repeat_interval":
         if not re.fullmatch(r"[0-9]{1,4}", value) or not 15 <= int(value) <= 3600:
             await update.effective_message.reply_text("Введите целое число от 15 до 3600:")
             return
+        data.update(step="repeat_count", repeat_interval=int(value))
+        await update.effective_message.reply_text("Введите количество сообщений (целое положительное число):", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+    elif data.get("step") == "repeat_count":
+        if not re.fullmatch(r"[0-9]{1,9}", value) or int(value) < 1:
+            await update.effective_message.reply_text("Введите целое положительное число (до 9 цифр):")
+            return
+        count = int(value)
         entry = selected_bot(context, [data["repeat_number"]])
         if data.get("repeat_batch") != context.bot_data.get("batch") or entry is None or entry["process"].poll() is not None or not repeat_ready(entry):
             data.clear()
@@ -117,10 +124,11 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         if any(repeat_busy(item) for item in bots(context).values()):
             await update.effective_message.reply_text("Сначала остановите действующую отправку.")
             return
-        write_repeat(entry, {"text": data["repeat_text"], "interval": int(value)})
+        interval = data["repeat_interval"]
+        write_repeat(entry, {"text": data["repeat_text"], "interval": interval, "count": count})
         number = data["repeat_number"]
         data.clear()
-        await update.effective_message.reply_text(f"Запрос передан боту #{number}: до 5 сообщений каждые {value} с.", reply_markup=control_keyboard(f"{context.bot_data['batch']}:{number}"))
+        await update.effective_message.reply_text(f"Запрос передан боту #{number}: {count} сообщений каждые {interval} с.", reply_markup=control_keyboard(f"{context.bot_data['batch']}:{number}"))
     elif data.get("step") == "count":
         await set_count(update, context, value)
     elif data.get("step") == "ip":

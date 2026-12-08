@@ -459,9 +459,10 @@ def worker(profile, mode):
                             note("Периодическая отправка остановлена")
                         elif (isinstance(payload, dict) and repeat is None and state in ("authenticated", "submitted")
                               and spawn_queued and valid_repeat_text(payload.get("text"))
-                              and type(payload.get("interval")) is int and 15 <= payload["interval"] <= 3600):
+                              and type(payload.get("interval")) is int and 15 <= payload["interval"] <= 3600
+                              and type(payload.get("count")) is int and 1 <= payload["count"] <= 999999999):
                             repeat = {"text": payload["text"], "interval": payload["interval"],
-                                      "remaining": 5, "next": now + payload["interval"]}
+                                      "remaining": payload["count"], "next": now + payload["interval"]}
                             note("Периодическая отправка запланирована")
                 outgoing = None
                 with lock:

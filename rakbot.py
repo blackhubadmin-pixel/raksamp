@@ -143,6 +143,7 @@ def worker(profile, mode):
     sys.path.insert(0, str(ENGINE))
     from bot import Bot
     from logic.registration import RegistrationConfig
+    from logic.json_ui import JsonUIConfig
     from logic.events import emitter
     from samp.interfaces import InterfaceID
     from samp.sync import PlayerSyncScheduler
@@ -455,8 +456,8 @@ def worker(profile, mode):
                 enabled=True, auto_login=(mode == "existing"), password=account["password"],
                 gender=gender, skin=skin
             ),
+            json_ui=JsonUIConfig(auto_close_cinematic=True),
         )
-        bot.session.json_ui.config.auto_close_cinematic = True
         original_handle = bot.session.registration.handle
 
         def handle_auth(packet):
@@ -618,7 +619,17 @@ def worker(profile, mode):
             time.sleep(1)
         report("stopped")
         return 0
-    except Exception:
+    except Exception as exc:
+        # Keep passwords, tokens and raw exception text out of Telegram logs.
+        trace = exc.__traceback__
+        while trace is not None and trace.tb_next is not None:
+            trace = trace.tb_next
+        location = ""
+        if trace is not None:
+            frame = trace.tb_frame
+            location = f" ({Path(frame.f_code.co_filename).name}:{trace.tb_lineno}, {frame.f_code.co_name})"
+        with lock:
+            note(f"Ошибка движка: {type(exc).__name__}{location}")
         report("error")
         return 1
     finally:

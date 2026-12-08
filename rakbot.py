@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
-from story_pilot import StoryPilot, select_story_target, finite_coords
+from story_pilot import StoryPilot, select_story_target, finite_coords, nearby_pickups
 from route_recorder import RouteRecorder
 
 ROOT = Path(__file__).resolve().parent
@@ -1016,10 +1016,12 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                         label_count = len(world_labels)
                         npc_snapshot = (screen.get("NPC"), tuple(buttons.get("NPC", ()))) if screen.get("NPC") else None
                         offered_snapshot = set(npc_keys)
+                        textdraw_snapshot = [(key, value[0], value[1]) for key, value in textdraws.items()]
                         frozen_snapshot = frozen
                     previous_story = story.status
                     try:
-                        story.tick(bot.api, task_snapshot, checkpoint_snapshot, npc_snapshot, offered_snapshot, frozen_snapshot)
+                        story.tick(bot.api, task_snapshot, checkpoint_snapshot, npc_snapshot, offered_snapshot,
+                                   frozen_snapshot, target_source, textdraw_snapshot)
                         if story.status.startswith("Ожидание контрольной точки"):
                             story.status += f" (меток карты: {marker_count}, 3D-подписей: {label_count})"
                         elif story.status.startswith(("Движение к контрольной точке", "У контрольной точки")) and target_source:
@@ -1039,6 +1041,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     "health": api.getbothealth(), "armour": api.getbotarmour(),
                     "money": api.getbotmoney(), "skin": api.getbotskin(),
                     "sync": api.getbotsyncstate(),
+                    "nearby_pickups": nearby_pickups(api, api.getbotposition(), 8.0)[:20],
                     "dialog": safe_interface_value(dialog) if dialog else None,
                 }
                 if route.summary()["active"]:

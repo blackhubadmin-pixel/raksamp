@@ -236,7 +236,7 @@ def launch(ip, port, nick, mode, password=None, number=0, client_version=DEFAULT
     status.with_name("control_request.json").unlink(missing_ok=True)
     for name in ("repeat_request.json", "repeat_request.processing", "repeat_state.json"):
         status.with_name(name).unlink(missing_ok=True)
-    env = {k: v for k, v in os.environ.items() if k not in {"BOT_TOKEN", "BOT_OWNER_ID"}}
+    env = {k: v for k, v in os.environ.items() if k not in {"BOT_TOKEN", "BOT_OWNER_ID"} and not k.startswith("CLUSTER_")}
     process = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), str(profile), mode, str(number), str(client_version)],
         cwd=engine, env=env, stdin=subprocess.DEVNULL,

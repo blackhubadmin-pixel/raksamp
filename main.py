@@ -15,6 +15,7 @@ from telegram.error import TelegramError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 import rakbot
+from cluster import Cluster, MAX_TOTAL
 from resources import MIB, memory_budget, launch_headroom
 
 
@@ -119,14 +120,18 @@ def keyboard(rows):
 
 
 def menu():
-    return keyboard([
+    rows = [
         [("👤 Существующий аккаунт", "mode:existing")],
         [("🤖 Авто", "mode:auto")],
         [("📊 Статус", "status"), ("⏹ Остановить всех", "stop")],
         [("💬 Периодические сообщения — группа", "repeat_group")],
         [("⏹ Остановить периодические сообщения", "repeat_group_stop")],
         [("📈 Ресурсы хостинга", "resources")],
-    ])
+    ]
+    if os.getenv("CLUSTER_ROLE", "").strip().lower() == "master":
+        rows += [[("🖥 Узлы и общая RAM", "cluster_status")],
+                 [("Запустить тестовые клиенты", "cluster_start"), ("Остановить тестовые клиенты", "cluster_stop")]]
+    return keyboard(rows)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -172,7 +177,17 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     value = update.message.text.strip()
     data = context.user_data
 
-    if data.get("step") in ("repeat_select", "repeat_text", "repeat_interval", "repeat_count"):
+    if data.get("step") == "cluster_count":
+        cluster = context.bot_data.get("cluster")
+        if cluster is None or cluster.role != "master":
+            data.clear()
+            return
+        if not re.fullmatch(r"[0-9]{1,3}", value) or not 1 <= int(value) <= MAX_TOTAL:
+            await update.effective_message.reply_text(f"Введите число от 1 до {MAX_TOTAL}.")
+            return
+        data.clear()
+        await update.effective_message.reply_text(await cluster.launch_group(int(value)), reply_markup=menu())
+    elif data.get("step") in ("repeat_select", "repeat_text", "repeat_interval", "repeat_count"):
         await receive_repeat(update, context, value)
     elif data.get("step") == "control_input":
         await receive_control(update, context, value)
@@ -889,6 +904,19 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         data = context.user_data
         if data.get("step") == "password" and rakbot.profile_path(data["ip"], data["port"], data["pending_nick"]).is_file():
             await accept_password(update, context, None)
+    elif action in ("cluster_status", "cluster_start", "cluster_stop"):
+        cluster = context.bot_data.get("cluster")
+        if cluster is None or cluster.role != "master":
+            return
+        context.user_data.clear()
+        if action == "cluster_status":
+            await update.effective_message.reply_text(await cluster.summary(), reply_markup=menu())
+        elif action == "cluster_stop":
+            await update.effective_message.reply_text(await cluster.stop_group(), reply_markup=menu())
+        else:
+            context.user_data["step"] = "cluster_count"
+            await update.effective_message.reply_text("Введите количество существующих тестовых аккаунтов (1–100). Цель фиксируется в настройках узлов; автоматическая регистрация и групповой чат не запускаются.",
+                                                      reply_markup=keyboard([[("↩ Отмена", "menu")]]))
     elif action == "resources":
         await update.effective_message.reply_text("Ресурсы хостинга\n\n" + resource_summary(context.bot_data) + memory_summary(context.bot_data), reply_markup=menu())
     elif action in ("repeat_group", "repeat_group_stop"):
@@ -925,8 +953,13 @@ async def error_handler(update, context):
             pass
 
 
+async def startup(app):
+    await app.bot_data["cluster"].serve()
+
+
 async def shutdown(app):
     # Stop creating new workers, but do not terminate existing sessions.
+    await app.bot_data["cluster"].close()
     await cancel_launch(app.bot_data)
 
 
@@ -942,10 +975,11 @@ def main() -> None:
     except BlockingIOError:
         controller_lock.close()
         raise SystemExit("Another Bbot controller is already running")
-    app = Application.builder().token(os.environ["BOT_TOKEN"]).post_stop(shutdown).build()
+    app = Application.builder().token(os.environ["BOT_TOKEN"]).post_init(startup).post_stop(shutdown).build()
     restored = rakbot.recover_workers()
     app.bot_data.update(bots=restored, batch=secrets.token_hex(4),
                         batch_total=len(restored), batch_attempted=len(restored), stop_launch=True)
+    app.bot_data["cluster"] = Cluster(app.bot_data, resource_snapshot, max_bots, run_batch, cancel_launch, stop_process)
     logging.getLogger(__name__).info("Restored %d running RakBot workers", len(restored))
     app.add_handler(CommandHandler("start", start, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("status", status_command, filters=filters.ChatType.PRIVATE))

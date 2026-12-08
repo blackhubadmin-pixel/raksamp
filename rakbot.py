@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
-BUILD = "diag-3"
+BUILD = "hud-4"
 
 
 def valid_repeat_text(text):
@@ -156,8 +156,8 @@ def worker(profile, mode):
     repeat_request = status.with_name("repeat_request.json")
     repeat = None
     quest = {"registered": False, "submitted_at": None, "seen": False,
-             "sent_at": None, "response": None, "state": "",
-             "uncle_seen": False, "exit_pending": None, "exit_count": 0, "last_exit": 0.0,
+             "response": None, "state": "",
+             "uncle_seen": False, "hud_active": False,
              "quest_ui_at": None, "quest_ui_exit_at": None, "finished": False,
              "cinematic_at": None, "cinematic_count": 0}
     events = deque(maxlen=12)
@@ -202,7 +202,7 @@ def worker(profile, mode):
             if re.search(r"прохождение\s+пролога\s+прекращено", quest_words(message)):
                 quest["finished"] = True
                 quest["response"] = None
-                quest["exit_pending"] = None
+                quest["hud_active"] = False
                 quest["state"] = "Сервер подтвердил отмену пролога"
                 note(quest["state"])
 
@@ -225,7 +225,7 @@ def worker(profile, mode):
                 quest["state"] = "Найден пункт «Прекратить прохождение»"
                 note("Меню управления заданием: выбран пункт прекращения, не перезапуск")
                 return
-            if quest["sent_at"] is None or time.monotonic() - quest["sent_at"] > 30 or quest["state"] != "Команда /stopq отправлена":
+            if quest["quest_ui_exit_at"] is None or time.monotonic() - quest["quest_ui_exit_at"] > 30:
                 return
             context = f"{title or ''}\n{info or ''}"
             if not quest_confirm_context(context):
@@ -234,14 +234,6 @@ def worker(profile, mode):
                 if quest_exit_label(label) or quest_words(label) in ("да", "подтвердить", "согласен", "да, хочу", "да, выйти"):
                     quest["response"] = ("dialog", index)
                     break
-            if quest["response"] is None and style in (2, 4, 5):
-                rows = str(info or "").splitlines()
-                if style == 5:
-                    rows = rows[1:]
-                for index, row in enumerate(rows):
-                    if quest_exit_label(row.split("\t", 1)[0]):
-                        quest["response"] = ("list", index)
-                        break
 
     @emitter.on("OnShowTextDraw", sync=True)
     def on_textdraw(api, textdraw_id, info):
@@ -268,22 +260,6 @@ def worker(profile, mode):
             if is_uncle_slava(name) or is_uncle_slava(text):
                 quest["uncle_seen"] = True
                 note("Распознан диалог Дяди Славы (интерфейс 63)")
-                if quest["exit_count"] < 3 and not quest_confirm_context(f"{name}\n{text}"):
-                    for item in choices:
-                        if isinstance(item, dict) and type(item.get("key")) is int and quest_exit_label(item.get("text")):
-                            quest["exit_pending"] = ("npc", item["key"], time.monotonic())
-                            break
-            quest["response"] = None
-            if quest["sent_at"] is None or time.monotonic() - quest["sent_at"] > 30 or quest["state"] != "Команда /stopq отправлена":
-                return
-            context = f"{name}\n{text}"
-            for item in choices:
-                if not isinstance(item, dict) or type(item.get("key")) is not int:
-                    continue
-                label = item.get("text")
-                if quest_confirm_context(context) and (quest_exit_label(label) or quest_words(label) in ("да", "подтвердить", "да, хочу")):
-                    quest["response"] = ("npc", item["key"])
-                    break
 
     @emitter.on("onDialogNPC", sync=True)
     def on_npc_line(api, duration, text, origin):
@@ -292,8 +268,6 @@ def worker(profile, mode):
             if is_uncle_slava(text):
                 quest["uncle_seen"] = True
                 note("Распознана реплика Дяди Славы (интерфейс 114)")
-                if quest["exit_count"] < 3 and not quest_confirm_context(text):
-                    quest["exit_pending"] = ("line", None, time.monotonic())
 
     @emitter.on("onNotification", sync=True)
     def on_notification(api, text, button, has_button):
@@ -307,12 +281,15 @@ def worker(profile, mode):
     def on_quest(api, text):
         set_screen("Задание", text)
         with lock:
-            if quest["registered"]:
-                quest["seen"] = True
+            recent_registration = quest["submitted_at"] is not None and time.monotonic() - quest["submitted_at"] <= 180
             if is_uncle_slava(text):
                 quest["uncle_seen"] = True
-                quest["quest_ui_at"] = time.monotonic()
-                note("Распознано задание Дяди Славы (интерфейс 39)")
+            if not quest["finished"] and (quest["uncle_seen"] or recent_registration):
+                quest["seen"] = True
+                quest["hud_active"] = True
+                if quest["quest_ui_at"] is None:
+                    quest["quest_ui_at"] = time.monotonic()
+                    note("Получен HUD пролога (интерфейс 39): " + clean(text)[:180])
 
     @emitter.on("onReceiveJSON", sync=True)
     def on_ui(api, interface_id, data):
@@ -324,11 +301,16 @@ def worker(profile, mode):
                  InterfaceID.DIALOG_MENU: "Диалог"}
         with lock:
             if data.get("c") == 1 and data.get("o") != 1 and interface_id in names:
-                pending = quest["exit_pending"]
-                if pending is not None and ((pending[0] == "npc" and interface_id == InterfaceID.NPC_DIALOG) or (pending[0] == "line" and interface_id == InterfaceID.DIALOG_NPC)):
-                    quest["exit_pending"] = None
+                if interface_id == InterfaceID.QUEST_TASK:
+                    quest["hud_active"] = False
+                    note("Сервер закрыл HUD задания (39)")
                 screen.pop(names[interface_id], None)
                 buttons.pop(names[interface_id], None)
+            if interface_id == InterfaceID.QUEST_TASK:
+                fields = {k: v for k, v in data.items() if k in ("o", "c", "m", "t", "mt", "ma", "mc", "f") and type(v) in (int, float, bool)}
+                unknown_ui.append("HUD 39: " + json.dumps(fields, ensure_ascii=False))
+            if interface_id == InterfaceID.DIALOG_MENU:
+                note("Получен JSON интерфейса диалога (10)")
             if interface_id not in names or interface_id in (InterfaceID.CINEMATIC, InterfaceID.DIALOG_MENU):
                 values = strings(data)
                 if values:
@@ -396,17 +378,12 @@ def worker(profile, mode):
             repeat = None
             repeat_request.unlink(missing_ok=True)
             quest["response"] = None
-            quest["exit_pending"] = None
             quest["uncle_seen"] = False
-            quest["exit_count"] = 0
-            quest["last_exit"] = 0.0
+            quest["hud_active"] = False
             quest["quest_ui_at"] = None
             quest["quest_ui_exit_at"] = None
             quest["cinematic_at"] = None
             quest["cinematic_count"] = 0
-            quest["sent_at"] = None
-            if quest["state"] == "Команда /stopq отправлена":
-                quest["state"] = "Соединение прервано; отмена не подтверждена"
             spawn_options = None
             spawn_queued = False
             server_position = None
@@ -516,61 +493,24 @@ def worker(profile, mode):
                 state = bot.session.registration.status()["state"]
                 now = time.monotonic()
                 with lock:
-                    pending = quest["exit_pending"]
-                    exit_action = None
-                    if pending is not None and now - pending[2] > 5:
-                        quest["exit_pending"] = None
-                    elif pending is not None and quest["exit_count"] < 3 and now - quest["last_exit"] >= 2 and state in ("submitted", "authenticated"):
-                        exit_action = pending
-                        quest["exit_pending"] = None
-                        quest["exit_count"] += 1
-                        quest["last_exit"] = now
-                    # Wait until the intro skip was requested before handling the quest UI.
                     cinematic_ready = quest["cinematic_at"] is None or now - quest["cinematic_at"] >= 2
                     try_quest_exit = (not quest["finished"] and state in ("submitted", "authenticated")
-                                      and quest["quest_ui_at"] is not None and quest["quest_ui_exit_at"] is None
-                                      and quest["response"] is None and quest["sent_at"] is None
-                                      and exit_action is None and cinematic_ready)
+                                      and quest["hud_active"] and quest["quest_ui_at"] is not None
+                                      and quest["quest_ui_exit_at"] is None
+                                      and quest["response"] is None and cinematic_ready)
                     if try_quest_exit:
                         quest["quest_ui_exit_at"] = now
-                        quest["state"] = "Запрошен выход из интерфейса задания"
-                    ui_wait = quest["quest_ui_exit_at"] is not None and now - quest["quest_ui_exit_at"] < 6
-                    should_cancel = (not quest["finished"] and quest["sent_at"] is None and state in ("submitted", "authenticated")
-                                     and not try_quest_exit and not ui_wait and cinematic_ready
-                                     and quest["response"] is None
-                                     and quest["state"] != "Ответ на диалог отправлен"
-                                     and exit_action is None and now - quest["last_exit"] >= 2
-                                     and (quest["uncle_seen"] or (mode == "auto" and quest["submitted_at"] is not None
-                                     and (quest["seen"] or spawn_queued or now - quest["submitted_at"] >= 12))))
-                    if should_cancel:
-                        quest["sent_at"] = now
-                        quest["state"] = "Команда /stopq отправлена"
+                        quest["state"] = "Запрошен выход из HUD"
                     response = quest["response"]
                     quest["response"] = None
-                    if response is None and quest["sent_at"] is not None and now - quest["sent_at"] > 30 and quest["state"] == "Команда /stopq отправлена":
-                        quest["state"] = "Диалог подтверждения не распознан"
-                        response = None
+                    if response is None and quest["quest_ui_exit_at"] is not None and now - quest["quest_ui_exit_at"] > 30 and quest["state"] == "Запрошен выход из HUD":
+                        quest["state"] = "После запроса HUD диалог не получен или не распознан"
+                        note(quest["state"])
                 if try_quest_exit:
-                    # Generic interface close is supported by the engine; exact quest icon packet is not documented.
+                    # Generic close request: the specific HUD exit action is not documented by PyRakBR.
                     sent = bot.api.close_interface(InterfaceID.QUEST_TASK)
                     with lock:
-                        note("Запрос закрытия интерфейса 39: " + ("в очереди" if sent else "не отправлен"))
-                if exit_action is not None:
-                    kind, value, _ = exit_action
-                    try:
-                        if kind == "npc":
-                            bot.api.send_npc_dialog_response(value)
-                            sent = True
-                        else:
-                            sent = bot.api.close_npc_dialog()
-                    except (ValueError, TypeError):
-                        sent = False
-                    with lock:
-                        note("Выход из диалога Дяди Славы: " + ("запрос отправлен" if sent else "не отправлен"))
-                if should_cancel:
-                    bot.api.sendchat("/stopq")
-                    with lock:
-                        note("Отправлена команда /stopq")
+                        note("HUD 39: запрос закрытия " + ("в очереди" if sent else "не отправлен"))
                 if response is not None:
                     kind, value = response
                     try:

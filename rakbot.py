@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
+BUILD = "diag-3"
 
 
 def valid_repeat_text(text):
@@ -429,6 +430,8 @@ def worker(profile, mode):
             details = {"state": state, "spawn_options": spawn_options,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events),
+                       "build": BUILD,
+                       "engine_error": engine_error,
                        "quest_cancel": quest["state"],
                        "repeat_active": repeat is not None,
                        "repeat_remaining": repeat["remaining"] if repeat else 0,
@@ -442,6 +445,8 @@ def worker(profile, mode):
         tmp.replace(status)
 
     bot = None
+    phase = "configuration"
+    engine_error = None
     try:
         report("connecting")
         gender = secrets.randbelow(2) if mode == "auto" else 0
@@ -449,6 +454,7 @@ def worker(profile, mode):
         if mode == "auto":
             with lock:
                 note(f"Выбран пол: {gender}; стартовый скин: {skin}")
+        phase = "engine constructor"
         bot = Bot(
             account["ip"], account["port"], account["nick"],
             sync_scheduler=PlayerSyncScheduler(), fps=50,
@@ -478,10 +484,12 @@ def worker(profile, mode):
                 original_handle(packet)
 
         bot.session.registration.handle = handle_auth
+        phase = "connect"
         if not bot.connect():
             if not (bot.session.is_reconnecting() or bot.session.is_handshake_recovery_pending()):
                 report("connection_failed")
                 return 1
+        phase = "game loop"
         while not stopping:
             if auth_block is not None:
                 report(auth_block)
@@ -628,8 +636,9 @@ def worker(profile, mode):
         if trace is not None:
             frame = trace.tb_frame
             location = f" ({Path(frame.f_code.co_filename).name}:{trace.tb_lineno}, {frame.f_code.co_name})"
+        engine_error = f"{type(exc).__name__}{location}; этап: {phase}"
         with lock:
-            note(f"Ошибка движка: {type(exc).__name__}{location}")
+            note(f"Ошибка движка: {engine_error}")
         report("error")
         return 1
     finally:
@@ -638,4 +647,23 @@ def worker(profile, mode):
 
 
 if __name__ == "__main__":
-    sys.exit(worker(Path(sys.argv[1]), sys.argv[2]))
+    profile = Path(sys.argv[1])
+    try:
+        exit_code = worker(profile, sys.argv[2])
+    except Exception as exc:
+        # Capture failures before the worker's own status reporting starts.
+        trace = exc.__traceback__
+        while trace is not None and trace.tb_next is not None:
+            trace = trace.tb_next
+        location = ""
+        if trace is not None:
+            frame = trace.tb_frame
+            location = f" ({Path(frame.f_code.co_filename).name}:{trace.tb_lineno}, {frame.f_code.co_name})"
+        error = f"{type(exc).__name__}{location}; этап: initialization/cleanup"
+        status = profile.with_name("status.json")
+        tmp = status.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"state": "error", "build": BUILD, "engine_error": error,
+                                   "events": ["Ошибка движка: " + error]}, ensure_ascii=False))
+        tmp.replace(status)
+        exit_code = 1
+    sys.exit(exit_code)

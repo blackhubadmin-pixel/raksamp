@@ -61,7 +61,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
     context.user_data.clear()
-    await update.effective_message.reply_text("Bbot — выберите режим подключения или действие:", reply_markup=menu())
+    await update.effective_message.reply_text(f"Bbot [{rakbot.BUILD}] — выберите режим подключения или действие:", reply_markup=menu())
 
 
 async def begin_mode(update, context, mode):
@@ -268,6 +268,11 @@ def format_status(number, entry):
         "nickname_taken": "Случайный ник уже занят; регистрация остановлена",
     }
     message = "Авторизация: " + labels.get(state, "Неизвестное состояние")
+    message += "\nВерсия движка: " + str(details.get("build", "не указана"))
+    if details.get("engine_error"):
+        message += "\nПричина ошибки: " + str(details["engine_error"])
+    elif state == "error":
+        message += "\nПодробности: откройте «Логи»."
     if details.get("spawn_options") is not None:
         options = json.dumps(details["spawn_options"], ensure_ascii=False)[:1200]
         message += f"\nМеню спавна: {options}\n/spawn {number} ID — выбрать предложенный числовой ID"

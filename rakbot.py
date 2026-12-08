@@ -1,6 +1,7 @@
 """Run one pinned PyRakBR client as an independent child process."""
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -17,6 +18,24 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
+
+
+def valid_repeat_text(text):
+    return isinstance(text, str) and 1 <= len(text) <= 120 and bool(text.strip()) and not text.lstrip().startswith("/") and all(ch.isprintable() for ch in text)
+
+
+def quest_words(value):
+    return re.sub(r"\{[0-9a-fA-F]{6,8}\}", "", str(value or "")).casefold().replace("ё", "е").strip()
+
+
+def quest_exit_label(value):
+    label = quest_words(value)
+    return bool(re.search(r"(?:хочу|желаю)\s+(?:выйти|прервать|отменить|остановить|прекратить)|(?:выйти|выход|прервать|отменить|остановить|прекратить|покинуть)\s+(?:из\s+)?(?:квест|задани|прохождени)", label)) or label in ("выйти", "выход", "прервать", "отменить", "остановить", "отказаться")
+
+
+def quest_confirm_context(value):
+    label = quest_words(value)
+    return bool(re.search(r"квест|задани|дяд[яеию]\s+слав", label)) and bool(re.search(r"отмен|прерва|останов|прекрат|выход|выйти|отказ|покин", label))
 
 
 def prepare_engine():
@@ -81,6 +100,8 @@ def launch(ip, port, nick, mode, password=None):
     status = profile.with_name("status.json")
     status.unlink(missing_ok=True)
     status.with_name("spawn_request.json").unlink(missing_ok=True)
+    status.with_name("repeat_request.json").unlink(missing_ok=True)
+    status.with_name("repeat_request.processing").unlink(missing_ok=True)
     env = {k: v for k, v in os.environ.items() if k not in {"BOT_TOKEN", "BOT_OWNER_ID"}}
     process = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), str(profile), mode],
@@ -102,6 +123,10 @@ def worker(profile, mode):
     status = profile.with_name("status.json")
     stopping = False
     request = status.with_name("spawn_request.json")
+    repeat_request = status.with_name("repeat_request.json")
+    repeat = None
+    quest = {"registered": False, "submitted_at": None, "seen": False,
+             "sent_at": None, "response": None, "state": ""}
     events = deque(maxlen=12)
     lock = Lock()
     spawn_options = None
@@ -150,6 +175,25 @@ def worker(profile, mode):
     @emitter.on("onShowDialog", sync=True)
     def on_dialog(api, dialog_id, style, title, info, button1, button2):
         set_screen("Диалог", f"{title or ''}\n{info or ''}", (button1, button2))
+        with lock:
+            quest["response"] = None
+            if quest["sent_at"] is None or time.monotonic() - quest["sent_at"] > 30 or quest["state"] != "Команда /stopq отправлена":
+                return
+            context = f"{title or ''}\n{info or ''}"
+            if not quest_confirm_context(context):
+                return
+            for index, label in ((1, button1), (0, button2)):
+                if quest_exit_label(label) or quest_words(label) in ("да", "подтвердить", "согласен", "да, хочу", "да, выйти"):
+                    quest["response"] = ("dialog", index)
+                    break
+            if quest["response"] is None and style in (2, 4, 5):
+                rows = str(info or "").splitlines()
+                if style == 5:
+                    rows = rows[1:]
+                for index, row in enumerate(rows):
+                    if quest_exit_label(row.split("\t", 1)[0]):
+                        quest["response"] = ("list", index)
+                        break
 
     @emitter.on("OnShowTextDraw", sync=True)
     def on_textdraw(api, textdraw_id, info):
@@ -172,6 +216,18 @@ def worker(profile, mode):
         labels = [f"{item.get('text') or '(без названия)'} (ID {item.get('key')})"
                   for item in choices if isinstance(item, dict)]
         set_screen("NPC", f"{name}\n{text}", labels)
+        with lock:
+            quest["response"] = None
+            if quest["sent_at"] is None or time.monotonic() - quest["sent_at"] > 30 or quest["state"] != "Команда /stopq отправлена":
+                return
+            context = f"{name}\n{text}"
+            for item in choices:
+                if not isinstance(item, dict) or type(item.get("key")) is not int:
+                    continue
+                label = item.get("text")
+                if quest_confirm_context(context) and (quest_exit_label(label) or quest_words(label) in ("да", "подтвердить", "да, хочу")):
+                    quest["response"] = ("npc", item["key"])
+                    break
 
     @emitter.on("onDialogNPC", sync=True)
     def on_npc_line(api, duration, text, origin):
@@ -188,6 +244,9 @@ def worker(profile, mode):
     @emitter.on("onQuestTask", sync=True)
     def on_quest(api, text):
         set_screen("Задание", text)
+        with lock:
+            if quest["registered"]:
+                quest["seen"] = True
 
     @emitter.on("onReceiveJSON", sync=True)
     def on_ui(api, interface_id, data):
@@ -241,6 +300,11 @@ def worker(profile, mode):
     def on_registration(api, state):
         with lock:
             note("Авторизация: " + str(state))
+            if mode == "auto" and state == "registering":
+                quest["registered"] = True
+            if quest["registered"] and state == "submitted":
+                quest["submitted_at"] = time.monotonic()
+                quest["state"] = "Ожидается начало квеста"
 
     @emitter.on("onCinematic", sync=True)
     def on_cinematic(api, name):
@@ -250,8 +314,13 @@ def worker(profile, mode):
 
     @emitter.on("onDisconnect", sync=True)
     def on_disconnect(api):
-        nonlocal spawn_options, spawn_queued, server_position
+        nonlocal spawn_options, spawn_queued, server_position, repeat
         with lock:
+            repeat = None
+            repeat_request.unlink(missing_ok=True)
+            quest["response"] = None
+            if quest["sent_at"] is not None and quest["state"] == "Команда /stopq отправлена":
+                quest["state"] = "Соединение прервано; отмена не подтверждена"
             spawn_options = None
             spawn_queued = False
             server_position = None
@@ -275,6 +344,9 @@ def worker(profile, mode):
             details = {"state": state, "spawn_options": spawn_options,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events),
+                       "quest_cancel": quest["state"],
+                       "repeat_active": repeat is not None,
+                       "repeat_remaining": repeat["remaining"] if repeat else 0,
                        "screen_text": [f"{key}: {value}" for key, value in screen.items() if value]
                            + [f"TextDraw {key}: {value[0]}" for key, value in list(textdraws.items())[:100] if value[0]]
                            + list(recent_text) + list(unknown_ui),
@@ -341,7 +413,71 @@ def worker(profile, mode):
                     else:
                         with lock:
                             note("Выбор спавна отклонён: ID не подтверждён меню")
-                report(bot.session.registration.status()["state"])
+                state = bot.session.registration.status()["state"]
+                now = time.monotonic()
+                with lock:
+                    should_cancel = (mode == "auto" and quest["submitted_at"] is not None
+                                     and quest["sent_at"] is None and state == "submitted"
+                                     and (quest["seen"] or spawn_queued or now - quest["submitted_at"] >= 12))
+                    if should_cancel:
+                        quest["sent_at"] = now
+                        quest["state"] = "Команда /stopq отправлена"
+                    response = quest["response"]
+                    quest["response"] = None
+                    if quest["sent_at"] is not None and now - quest["sent_at"] > 30 and quest["state"] == "Команда /stopq отправлена":
+                        quest["state"] = "Диалог подтверждения не распознан"
+                        response = None
+                if should_cancel:
+                    bot.api.sendchat("/stopq")
+                    with lock:
+                        note("Отправлена команда /stopq")
+                if response is not None:
+                    kind, value = response
+                    try:
+                        if kind == "npc":
+                            bot.api.send_npc_dialog_response(value)
+                            sent = True
+                        elif kind == "list":
+                            sent = bot.api.SendDialogResponse(r=1, l=value)
+                        else:
+                            sent = bot.api.SendDialogResponse(r=value)
+                    except (ValueError, TypeError):
+                        sent = False
+                    with lock:
+                        quest["state"] = "Ответ на диалог отправлен" if sent else "Не удалось ответить на диалог"
+                        note("Отмена квеста: " + quest["state"])
+                claimed = repeat_request.with_suffix(".processing")
+                if repeat_request.exists():
+                    try:
+                        repeat_request.replace(claimed)
+                        payload = json.loads(claimed.read_text())
+                    except (OSError, ValueError):
+                        payload = {}
+                    with lock:
+                        if isinstance(payload, dict) and payload.get("stop") is True:
+                            repeat = None
+                            note("Периодическая отправка остановлена")
+                        elif (isinstance(payload, dict) and repeat is None and state in ("authenticated", "submitted")
+                              and spawn_queued and valid_repeat_text(payload.get("text"))
+                              and type(payload.get("interval")) is int and 15 <= payload["interval"] <= 3600):
+                            repeat = {"text": payload["text"], "interval": payload["interval"],
+                                      "remaining": 5, "next": now + payload["interval"]}
+                            note("Периодическая отправка запланирована")
+                outgoing = None
+                with lock:
+                    if repeat is not None:
+                        if state not in ("authenticated", "submitted") or not spawn_queued:
+                            repeat = None
+                        elif now >= repeat["next"] and not repeat_request.exists():
+                            outgoing = repeat["text"]
+                            repeat["remaining"] -= 1
+                            repeat["next"] = now + repeat["interval"]
+                            if repeat["remaining"] <= 0:
+                                repeat = None
+                if outgoing is not None and bot.api.is_connected():
+                    bot.api.sendchat(outgoing)
+                report(state)
+                claimed.unlink(missing_ok=True)
             elif bot.session.is_handshake_recovery_pending():
                 report("connecting")
             else:

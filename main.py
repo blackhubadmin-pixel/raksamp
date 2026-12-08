@@ -99,7 +99,29 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     value = update.message.text.strip()
     data = context.user_data
 
-    if data.get("step") == "count":
+    if data.get("step") == "repeat_text":
+        if not rakbot.valid_repeat_text(value):
+            await update.effective_message.reply_text("Введите обычный текст до 120 символов, без команд и переносов:")
+            return
+        data.update(step="repeat_interval", repeat_text=value)
+        await update.effective_message.reply_text("Введите интервал от 15 до 3600 секунд. До 5 отправок.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+    elif data.get("step") == "repeat_interval":
+        if not re.fullmatch(r"[0-9]{1,4}", value) or not 15 <= int(value) <= 3600:
+            await update.effective_message.reply_text("Введите целое число от 15 до 3600:")
+            return
+        entry = selected_bot(context, [data["repeat_number"]])
+        if data.get("repeat_batch") != context.bot_data.get("batch") or entry is None or entry["process"].poll() is not None or not repeat_ready(entry):
+            data.clear()
+            await update.effective_message.reply_text("Бот недоступен или ещё не вошёл в игру.", reply_markup=menu())
+            return
+        if any(repeat_busy(item) for item in bots(context).values()):
+            await update.effective_message.reply_text("Сначала остановите действующую отправку.")
+            return
+        write_repeat(entry, {"text": data["repeat_text"], "interval": int(value)})
+        number = data["repeat_number"]
+        data.clear()
+        await update.effective_message.reply_text(f"Запрос передан боту #{number}: до 5 сообщений каждые {value} с.", reply_markup=control_keyboard(f"{context.bot_data['batch']}:{number}"))
+    elif data.get("step") == "count":
         await set_count(update, context, value)
     elif data.get("step") == "ip":
         try:
@@ -249,6 +271,10 @@ def format_status(number, entry):
             message += "\nПоследние координаты от сервера: " + ", ".join(f"{v:.2f}" for v in coords)
         else:
             message += f"\nПоследние координаты от сервера: {coords}"
+    if details.get("repeat_active"):
+        message += f"\nПериодические сообщения: осталось {details.get('repeat_remaining', 0)}"
+    if details.get("quest_cancel"):
+        message += "\nОтмена квеста: " + str(details["quest_cancel"])
     if process.poll() is not None:
         message = f"Процесс завершён (код {process.returncode}). Последнее состояние: {message}"
     return f"Бот #{number}\nСервер: {entry['endpoint']}\nНик: {entry['nick']}\n{message}"
@@ -323,9 +349,52 @@ async def stop_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await update.effective_message.reply_text("Все RakBot остановлены.", reply_markup=menu())
 
 
+def repeat_ready(entry):
+    details = read_status(entry)
+    return details.get("state") in ("authenticated", "submitted") and bool(details.get("spawn_queued"))
+
+
+def repeat_busy(entry):
+    if entry["process"].poll() is not None:
+        return False
+    path = entry["status"].with_name("repeat_request.json")
+    return path.exists() or path.with_suffix(".processing").exists() or bool(read_status(entry).get("repeat_active"))
+
+
+def write_repeat(entry, payload):
+    path = entry["status"].with_name("repeat_request.json")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False))
+    tmp.replace(path)
+
+
+async def repeat_action(update, context, number, action):
+    entry = selected_bot(context, [number])
+    if entry is None or entry["process"].poll() is not None:
+        await update.effective_message.reply_text("Бот не запущен.", reply_markup=menu())
+        return
+    markup = control_keyboard(f"{context.bot_data['batch']}:{number}")
+    if action == "repeat_stop":
+        write_repeat(entry, {"stop": True})
+        context.user_data.clear()
+        await update.effective_message.reply_text("Запрос остановки отправлен.", reply_markup=markup)
+        return
+    if not repeat_ready(entry):
+        await update.effective_message.reply_text("Дождитесь авторизации и спавна.", reply_markup=markup)
+        return
+    if any(repeat_busy(item) for item in bots(context).values()):
+        await update.effective_message.reply_text("Уже есть активная отправка. Сначала остановите её.", reply_markup=markup)
+        return
+    context.user_data.clear()
+    context.user_data.update(step="repeat_text", repeat_number=number, repeat_batch=context.bot_data["batch"])
+    await update.effective_message.reply_text("Введите сообщение (только на сервере, где периодическая отправка разрешена):", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+
+
 def control_keyboard(prefix):
     return keyboard([
         [("📝 Текст", f"b:{prefix}:text"), ("🔘 Кнопки", f"b:{prefix}:buttons")],
+        [("💬 Периодические сообщения", f"b:{prefix}:repeat")],
+        [("⏹ Остановить отправку", f"b:{prefix}:repeat_stop")],
         [("↩ К боту", f"b:{prefix}:status"), ("↩ Меню", "menu")],
     ])
 
@@ -400,6 +469,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         handler = {"status": status_command, "logs": logs_command, "stop": stop_command}.get(parts[3])
         if parts[3] in ("control", "text", "buttons") and len(parts) == 4:
             await show_control(update, context, parts[2], parts[3])
+        elif parts[3] in ("repeat", "repeat_stop") and len(parts) == 4:
+            await repeat_action(update, context, parts[2], parts[3])
         elif handler and len(parts) == 4:
             await handler(update, context)
         elif parts[3] == "spawn" and len(parts) == 5:

@@ -6,7 +6,12 @@ class FakeAPI:
         self.moves = []
         self.answers = []
         self.dialog = None
+        self.pickups = {}
+        self.interactions = []
     def GetDialog(self): return self.dialog
+    def getallpickups(self): return self.pickups
+    def pickup_interact(self, key): self.interactions.append(("pickup", key))
+    def sendClickTextdraw(self, key): self.interactions.append(("textdraw", key))
     def getbotsyncstate(self): return "onfoot"
     def getbotposition(self): return [0, 0, 0]
     def MoveToCoord(self, *args, **kwargs): self.moves.append(args)
@@ -74,6 +79,27 @@ class StoryTests(unittest.TestCase):
         p.tick(api, "Отправиться в Арзамас", (100,200,0,2), None, set(), False)
         self.assertEqual(api.moves, [])
         self.assertIn("дорожный маршрут", p.status)
+
+    def test_slava_pickup_once(self):
+        p, api = StoryPilot(True), FakeAPI()
+        api.pickups = {19: {"x": 1, "y": 0, "z": 0, "model_id": 123}}
+        for _ in range(2):
+            p.tick(api, "Подойти к дяде Славе", (0,0,0,0.5), None, set(), False,
+                   "подход непосредственно к Дяде Славе")
+        self.assertEqual(api.interactions, [("pickup", 19)])
+
+    def test_slava_ambiguous_pickup(self):
+        p, api = StoryPilot(True), FakeAPI()
+        api.pickups = {19: {"x": 1, "y": 0, "z": 0}, 20: {"x": 0, "y": 1, "z": 0}}
+        p.tick(api, "Подойти к дяде Славе", (0,0,0,0.5), None, set(), False,
+               "подход непосредственно к Дяде Славе")
+        self.assertEqual(api.interactions, [])
+
+    def test_slava_explicit_button(self):
+        p, api = StoryPilot(True), FakeAPI()
+        p.tick(api, "Подойти к дяде Славе", (0,0,0,0.5), None, set(), False,
+               "подход непосредственно к Дяде Славе", [(12,"Поговорить",True)])
+        self.assertEqual(api.interactions, [("textdraw",12)])
 
     def test_checkpoint_once(self):
         p, api = StoryPilot(True), FakeAPI()

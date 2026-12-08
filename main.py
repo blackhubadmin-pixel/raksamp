@@ -727,7 +727,11 @@ async def show_control(update, context, number, action):
     if action in ("coords", "character"):
         if action == "coords":
             values = {"Позиция движка": character.get("position"), "Позиция от сервера": details.get("position"),
-                      "Цель движения": character.get("target"), "Контрольная точка (x,y,z,радиус)": details.get("checkpoint")}
+                      "Цель движения": character.get("target"),
+                      "Контрольная точка (x,y,z,радиус)": details.get("checkpoint"),
+                      "Race checkpoint": details.get("race_checkpoint"),
+                      "Метки карты": str(details.get("map_icons") or {})[:1200],
+                      "3D-подписи": str(details.get("world_labels") or {})[:1200]}
         else:
             values = {"ID": character.get("id"), "Здоровье": character.get("health"),
                       "Броня": character.get("armour"), "Баланс": character.get("money"),

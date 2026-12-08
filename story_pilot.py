@@ -13,6 +13,24 @@ FINISH = ("обучение завершено", "начальные квест�
 def finite_coords(values, count):
     return isinstance(values, (list, tuple)) and len(values) >= count and all(type(x) in (int, float) and math.isfinite(x) for x in values[:count])
 
+def select_story_target(task, checkpoint, race_checkpoint, labels):
+    """Choose actual server coordinates, never an arbitrary map icon."""
+    for source, point in (("checkpoint", checkpoint), ("race checkpoint", race_checkpoint)):
+        if finite_coords(point, 4) and point[3] > 0:
+            return tuple(point[:4]), source
+    if normalize(task) == START:
+        matches = set()
+        for label in labels:
+            if normalize(label.get("text")) not in ("дядя слава", "дядя славa"):
+                continue
+            if label.get("attached") or not finite_coords(label.get("position"), 3):
+                continue
+            matches.add(tuple(label["position"][:3]))
+        if len(matches) == 1:
+            return (*next(iter(matches)), 2.0), "3D-подпись Дядя Слава"
+    return None, None
+
+
 class StoryPilot:
     def __init__(self, enabled=False):
         self.enabled = enabled

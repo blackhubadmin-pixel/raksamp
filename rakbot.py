@@ -285,6 +285,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     auth_block = None
     network_failure = None
     last_failure = None
+    connection_stage = "initialization"
     screen = {}
     buttons = {}
     textdraws = {}
@@ -503,11 +504,19 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     def on_server_timeout(api, elapsed, timeout):
         record_failure("server_timeout", "receive", f"Нет пакетов {elapsed:.1f} с (лимит {timeout:.1f} с)")
 
+    @emitter.on("onRequestConnect", sync=True)
+    def on_request_connect(api):
+        nonlocal connection_stage
+        with lock:
+            connection_stage = "handshake"
+            note("Запрошено сетевое соединение")
+
     @emitter.on("onconnect", sync=True)
     def on_connected(api):
-        nonlocal network_failure
+        nonlocal network_failure, connection_stage
         with lock:
             network_failure = None
+            connection_stage = "INIT_GAME"
             note("INIT_GAME получен: сетевое соединение установлено")
 
     @emitter.on("onReceiveJSON", key=InterfaceID.SPAWN_SELECT, sync=True)
@@ -540,7 +549,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
 
     @emitter.on("onRegistrationState", sync=True)
     def on_registration(api, state):
+        nonlocal connection_stage
         with lock:
+            connection_stage = "registration:" + str(state)
             note("Авторизация: " + str(state))
 
     @emitter.on("onCinematic", sync=True)
@@ -569,8 +580,14 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             tutorial_confirmation_sent = False
             if network_failure is None:
                 network_failure = "disconnected"
-                last_failure = {"code": "disconnected", "stage": "receive",
-                                "reason": "Получено уведомление сервера об отключении"}
+                stage = connection_stage
+                if stage in ("initialization", "handshake"):
+                    handshake = getattr(api.session, "_handshake_stage", None)
+                    if handshake in ("open_connection_reply", "auth_key", "connection_request_accepted", "init_game"):
+                        stage = "handshake:" + handshake
+                last_failure = {"code": "disconnected", "stage": stage,
+                                "reason": "Сервер прислал отключение без кода причины"}
+                note("Отключение на этапе " + stage)
             spawn_options = None
             spawn_queued = False
             server_position = None
@@ -768,6 +785,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         publish_repeat()
         report("connecting")
         configure_client_version()
+        with lock:
+            note(f"Выбранная версия: {client_version}; принятие сервером не подтверждено")
         bot = HeadlessBot(
             account["ip"], account["port"], account["nick"],
             sync_scheduler=PlayerSyncScheduler(), fps=50,

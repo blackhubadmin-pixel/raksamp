@@ -1,5 +1,6 @@
 """Run one pinned PyRakBR client as an independent child process."""
 import json
+import fcntl
 import math
 import os
 import re
@@ -35,6 +36,26 @@ def valid_repeat_text(value):
     if value.startswith("/"):
         return bool(re.fullmatch(r"/v +\S.*", value))
     return bool(value)
+
+
+def claim_repeat_slot():
+    """Limit aggregate periodic traffic across all local workers."""
+    try:
+        with (DATA / "repeat_rate.lock").open("a+", encoding="ascii") as file:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file.seek(0)
+            raw = file.read().strip()
+            last = float(raw) if raw else None
+            now = time.monotonic()
+            if last is not None and 0 <= now - last < REPEAT_MIN:
+                return False
+            file.seek(0)
+            file.truncate()
+            file.write(str(now))
+            file.flush()
+            return True
+    except (OSError, ValueError):
+        return False
 
 
 def process_identity(pid):
@@ -822,7 +843,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             finish("Промокоды: ошибка " + type(exc).__name__)
 
     def publish_repeat():
-        write_json_atomic(repeat_file, {"supported": True, "active": repeat is not None,
+        write_json_atomic(repeat_file, {"supported": True, "group_supported": True, "active": repeat is not None,
                                         "remaining": repeat["remaining"] if repeat else 0})
 
     def clear_repeat():
@@ -845,10 +866,12 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                 elif (repeat is None and isinstance(job, dict) and auth_state in ("authenticated", "submitted")
                       and spawn_queued and promo is None and valid_repeat_text(job.get("text"))
                       and type(job.get("interval")) is int and REPEAT_MIN <= job["interval"] <= REPEAT_MAX
+                      and type(job.get("initial_delay", job["interval"])) is int
+                      and REPEAT_MIN <= job.get("initial_delay", job["interval"]) <= job["interval"]
                       and type(job.get("count")) is int and 1 <= job["count"] <= REPEAT_COUNT_MAX
                       and 0 <= time.time() - job.get("time", 0) <= 15):
                     repeat = {"text": job["text"], "interval": job["interval"],
-                              "remaining": job["count"], "next": now + job["interval"]}
+                              "remaining": job["count"], "next": now + job.get("initial_delay", job["interval"])}
                     with lock:
                         note("Периодическая отправка запущена")
             except (OSError, ValueError, TypeError):
@@ -861,7 +884,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         if auth_state not in ("authenticated", "submitted") or not spawn_queued:
             clear_repeat()
             return
-        if now >= repeat["next"] and not repeat_request.exists():
+        if now >= repeat["next"] and not repeat_request.exists() and claim_repeat_slot():
             api.sendchat(repeat["text"])
             repeat["remaining"] -= 1
             repeat["next"] = now + repeat["interval"]

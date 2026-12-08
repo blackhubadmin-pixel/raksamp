@@ -123,6 +123,8 @@ def menu():
         [("👤 Существующий аккаунт", "mode:existing")],
         [("🤖 Авто", "mode:auto")],
         [("📊 Статус", "status"), ("⏹ Остановить всех", "stop")],
+        [("💬 Периодические сообщения — группа", "repeat_group")],
+        [("⏹ Остановить периодические сообщения", "repeat_group_stop")],
         [("📈 Ресурсы хостинга", "resources")],
     ])
 
@@ -170,7 +172,7 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     value = update.message.text.strip()
     data = context.user_data
 
-    if data.get("step") in ("repeat_text", "repeat_interval", "repeat_count"):
+    if data.get("step") in ("repeat_select", "repeat_text", "repeat_interval", "repeat_count"):
         await receive_repeat(update, context, value)
     elif data.get("step") == "control_input":
         await receive_control(update, context, value)
@@ -553,6 +555,7 @@ def control_keyboard(prefix):
         [("💬 Чат / команды", f"b:{prefix}:chat"), ("🚶 Ходьба", f"b:{prefix}:walk")],
         [("🎁 Промокоды", f"b:{prefix}:promo")],
         [("💬 Периодические сообщения", f"b:{prefix}:repeat")],
+        [("👥 Выбрать несколько аккаунтов", "repeat_group")],
         [("⏹ Остановить отправку", f"b:{prefix}:repeat_stop")],
         [("🛑 Стоп движения", f"b:{prefix}:halt"), ("📍 Координаты", f"b:{prefix}:coords")],
         [("📋 Диалоги", f"b:{prefix}:dialog"), ("👤 Персонаж", f"b:{prefix}:character")],
@@ -597,14 +600,57 @@ async def repeat_action(update, context, number, action):
     await update.effective_message.reply_text("Введите обычный текст или VIP-команду > /v привет всем. Используйте только там, где периодическая отправка разрешена.", reply_markup=keyboard([[("↩ Отмена", "menu")]]))
 
 
+async def repeat_group_action(update, context, action):
+    context.user_data.clear()
+    if action == "repeat_group_stop":
+        stopped = 0
+        for entry in bots(context).values():
+            if entry["process"].poll() is None and rakbot.repeat_busy(entry["status"]):
+                rakbot.write_json_atomic(entry["status"].with_name("repeat_request.json"), {"stop": True})
+                stopped += 1
+        await update.effective_message.reply_text(f"Запрос остановки передан для {stopped} аккаунтов.", reply_markup=menu())
+        return
+    if any_repeat_busy(context):
+        await update.effective_message.reply_text("Сначала остановите текущую периодическую отправку.", reply_markup=menu())
+        return
+    ready = {number: entry for number, entry in sorted(bots(context).items())
+             if repeat_ready(entry) and rakbot.repeat_status(entry["status"]).get("group_supported") is True}
+    if not ready:
+        await update.effective_message.reply_text("Нет готовых аккаунтов новой версии. Перезапустите игровые процессы и дождитесь спавна.", reply_markup=menu())
+        return
+    context.user_data.update(step="repeat_select", repeat_batch=context.bot_data["batch"])
+    listing = "\n".join(f"{n}: {entry['nick']}" for n, entry in ready.items())
+    await update.effective_message.reply_text("Выберите номера аккаунтов через пробел (например 1 3 5) или «все».\n" + listing[:2700],
+                                              reply_markup=keyboard([[("↩ Отмена", "menu")]]))
+
+
 async def receive_repeat(update, context, value):
     data = context.user_data
-    number = data.get("repeat_number")
-    entry = selected_bot(context, [number]) if isinstance(number, str) else None
-    if entry is None or data.get("repeat_batch") != context.bot_data.get("batch") or not repeat_ready(entry):
+    if data.get("repeat_batch") != context.bot_data.get("batch"):
         data.clear()
-        await update.effective_message.reply_text("Бот недоступен. Откройте статус заново.", reply_markup=menu())
+        await update.effective_message.reply_text("Выбор устарел. Откройте меню заново.", reply_markup=menu())
         return
+    if data["step"] == "repeat_select":
+        ready = {str(n): entry for n, entry in sorted(bots(context).items())
+                 if repeat_ready(entry) and rakbot.repeat_status(entry["status"]).get("group_supported") is True}
+        numbers = list(ready) if value.casefold() == "все" else list(dict.fromkeys(value.replace(",", " ").split()))
+        if not numbers or len(numbers) > rakbot.REPEAT_COUNT_MAX or any(n not in ready for n in numbers):
+            await update.effective_message.reply_text("Укажите номера готовых аккаунтов из списка (не более 100).")
+            return
+        data.update(step="repeat_text", repeat_numbers=numbers)
+        await update.effective_message.reply_text("Введите текст или > /v привет всем. Аккаунты отправляют по очереди с общим интервалом.")
+        return
+    numbers = data.get("repeat_numbers") or [data.get("repeat_number")]
+    grouped = "repeat_numbers" in data
+    entries = [selected_bot(context, [n]) if isinstance(n, str) else None for n in numbers]
+    if any(entry is None or not repeat_ready(entry) or
+           (grouped and not rakbot.repeat_status(entry["status"]).get("group_supported")) for entry in entries):
+        data.clear()
+        await update.effective_message.reply_text("Один из аккаунтов недоступен. Выберите аккаунты заново.", reply_markup=menu())
+        return
+    size = len(entries)
+    max_interval = rakbot.REPEAT_MAX // size
+    max_count = rakbot.REPEAT_COUNT_MAX // size
     if data["step"] == "repeat_text":
         if value.startswith(">"):
             value = value[1:].strip()
@@ -612,27 +658,43 @@ async def receive_repeat(update, context, value):
             await update.effective_message.reply_text("Введите текст или > /v сообщение, до 240 байт UTF-8, без переносов.")
             return
         data.update(step="repeat_interval", repeat_text=value)
-        await update.effective_message.reply_text(f"Введите интервал в секундах ({rakbot.REPEAT_MIN}–{rakbot.REPEAT_MAX}).")
+        await update.effective_message.reply_text(f"Введите общий интервал в секундах ({rakbot.REPEAT_MIN}–{max_interval}).")
         return
     if data["step"] == "repeat_interval":
-        if not re.fullmatch(r"[0-9]{1,4}", value) or not rakbot.REPEAT_MIN <= int(value) <= rakbot.REPEAT_MAX:
+        if not re.fullmatch(r"[0-9]{1,4}", value) or not rakbot.REPEAT_MIN <= int(value) <= max_interval:
             await update.effective_message.reply_text("Некорректный интервал.")
             return
         data.update(step="repeat_count", repeat_interval=int(value))
-        await update.effective_message.reply_text(f"Введите количество сообщений (1–{rakbot.REPEAT_COUNT_MAX}).")
+        await update.effective_message.reply_text(f"Введите количество сообщений на аккаунт (1–{max_count}, общий лимит {rakbot.REPEAT_COUNT_MAX}).")
         return
-    if not re.fullmatch(r"[0-9]{1,3}", value) or not 1 <= int(value) <= rakbot.REPEAT_COUNT_MAX:
-        await update.effective_message.reply_text(f"Введите число от 1 до {rakbot.REPEAT_COUNT_MAX}.")
+    if not re.fullmatch(r"[0-9]{1,3}", value) or not 1 <= int(value) <= max_count:
+        await update.effective_message.reply_text(f"Введите число от 1 до {max_count}.")
         return
     if any_repeat_busy(context):
         await update.effective_message.reply_text("Сначала остановите текущую периодическую отправку.")
         return
     count, interval = int(value), data["repeat_interval"]
-    rakbot.write_json_atomic(entry["status"].with_name("repeat_request.json"),
-                             {"text": data["repeat_text"], "interval": interval, "count": count, "time": time.time()})
+    queued = []
+    try:
+        for i, entry in enumerate(entries):
+            path = entry["status"].with_name("repeat_request.json")
+            job = {"text": data["repeat_text"], "interval": interval * size, "count": count, "time": time.time()}
+            if grouped:
+                job["initial_delay"] = interval * (i + 1)
+            rakbot.write_json_atomic(path, job)
+            queued.append(path)
+    except OSError:
+        for path in queued:
+            try:
+                rakbot.write_json_atomic(path, {"stop": True})
+            except OSError:
+                pass
+        data.clear()
+        await update.effective_message.reply_text("Не удалось поставить всю группу в очередь. Переданы запросы остановки уже поставленным аккаунтам; проверьте статус.", reply_markup=menu())
+        return
     data.clear()
-    await update.effective_message.reply_text(f"Запрос передан: {count} сообщений, каждые {interval} сек.",
-                                            reply_markup=control_keyboard(f"{context.bot_data['batch']}:{number}"))
+    markup = menu() if grouped else control_keyboard(f"{context.bot_data['batch']}:{numbers[0]}")
+    await update.effective_message.reply_text(f"Запрос передан: аккаунтов {size}, по {count} сообщений; общий интервал {interval} сек., отправка по очереди.", reply_markup=markup)
 
 
 async def queue_control(update, context, entry, number, action, value=None, dialog=None):
@@ -709,7 +771,7 @@ async def show_control(update, context, number, action):
     prefix = f"{context.bot_data['batch']}:{number}"
     markup = control_keyboard(prefix)
     title = f"Бот #{number} — {entry['nick']}"
-    if context.user_data.get("step") in ("control_input", "repeat_text", "repeat_interval", "repeat_count"):
+    if context.user_data.get("step") in ("control_input", "repeat_select", "repeat_text", "repeat_interval", "repeat_count"):
         context.user_data.clear()
     details = read_status(entry)
     result = details.get("control_result")
@@ -824,6 +886,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             await accept_password(update, context, None)
     elif action == "resources":
         await update.effective_message.reply_text("Ресурсы хостинга\n\n" + resource_summary(context.bot_data) + memory_summary(context.bot_data), reply_markup=menu())
+    elif action in ("repeat_group", "repeat_group_stop"):
+        await repeat_group_action(update, context, action)
     elif action == "status":
         await status_command(update, context)
     elif action == "stop":

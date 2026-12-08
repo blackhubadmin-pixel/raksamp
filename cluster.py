@@ -10,7 +10,6 @@ import secrets
 from urllib.parse import urlsplit
 
 import httpx
-from aiohttp import web
 
 import rakbot
 
@@ -181,6 +180,9 @@ class Cluster:
     async def serve(self):
         if self.role != "worker":
             return
+
+        # Only workers expose an HTTP server; Master does not need aiohttp.
+        from aiohttp import web
 
         @web.middleware
         async def auth(request, handler):

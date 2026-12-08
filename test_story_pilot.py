@@ -46,6 +46,11 @@ class StoryTests(unittest.TestCase):
         result = select_story_target("Подойти к дяде Славе", None, None,
                                      labels, [{"type":85,"position":marker}], pos)
         self.assertEqual(result, ((*marker, 0.75), "метка карты 85 — Дядя Слава"))
+        npc = labels[1]["position"]
+        for current in (marker, [(a+b)/2 for a,b in zip(marker,npc)], npc):
+            self.assertEqual(select_story_target("Подойти к дяде Славе", None, None,
+                             labels, [{"type":85,"position":marker}], current),
+                             ((*npc, 0.5), "подход непосредственно к Дяде Славе"))
         self.assertEqual(select_story_target("Подойти к дяде Славе", None, None,
                          labels, [{"type":85,"position":[0,0,0]}], None), (None,None))
 

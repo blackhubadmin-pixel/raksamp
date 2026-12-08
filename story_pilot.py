@@ -13,21 +13,43 @@ FINISH = ("обучение завершено", "начальные квест�
 def finite_coords(values, count):
     return isinstance(values, (list, tuple)) and len(values) >= count and all(type(x) in (int, float) and math.isfinite(x) for x in values[:count])
 
-def select_story_target(task, checkpoint, race_checkpoint, labels):
-    """Choose actual server coordinates, never an arbitrary map icon."""
+def select_story_target(task, checkpoint, race_checkpoint, labels,
+                        map_icons=(), player_position=None):
+    """Choose a server-supplied target, matching the tutorial marker to its NPC."""
     for source, point in (("checkpoint", checkpoint), ("race checkpoint", race_checkpoint)):
         if finite_coords(point, 4) and point[3] > 0:
             return tuple(point[:4]), source
-    if normalize(task) == START:
-        matches = set()
-        for label in labels:
-            if normalize(label.get("text")) not in ("дядя слава", "дядя славa"):
-                continue
-            if label.get("attached") or not finite_coords(label.get("position"), 3):
-                continue
-            matches.add(tuple(label["position"][:3]))
-        if len(matches) == 1:
-            return (*next(iter(matches)), 2.0), "3D-подпись Дядя Слава"
+    if normalize(task) != START:
+        return None, None
+    matches = set()
+    for label in labels:
+        name = normalize(str(label.get("text") or "").splitlines()[0]
+                         if str(label.get("text") or "").splitlines() else "")
+        if name not in ("дядя слава", "дядя славa"):
+            continue
+        if label.get("attached") or not finite_coords(label.get("position"), 3):
+            continue
+        matches.add(tuple(label["position"][:3]))
+    # The observed initial quest uses map marker type 85. Its location must
+    # correspond to a known Slava label; otherwise do not guess.
+    marker_targets = set()
+    for icon in map_icons:
+        pos = icon.get("position")
+        if icon.get("type") != 85 or not finite_coords(pos, 3):
+            continue
+        target = tuple(pos[:3])
+        if any(math.dist(target, npc) <= 8 for npc in matches):
+            marker_targets.add(target)
+    if len(marker_targets) == 1:
+        return (*next(iter(marker_targets)), 0.75), "метка карты 85 — Дядя Слава"
+    if len(marker_targets) > 1:
+        return None, None
+    if len(matches) == 1:
+        return (*next(iter(matches)), 2.0), "3D-подпись Дядя Слава"
+    if finite_coords(player_position, 3):
+        nearby = [point for point in matches if math.dist(point, player_position[:3]) <= 35]
+        if len(nearby) == 1:
+            return (*nearby[0], 1.0), "ближайшая 3D-подпись Дядя Слава"
     return None, None
 
 

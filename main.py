@@ -124,6 +124,7 @@ def menu():
         [("👤 Существующий аккаунт", "mode:existing")],
         [("🤖 Авто", "mode:auto")],
         [("📊 Статус", "status"), ("⏹ Остановить всех", "stop")],
+        [("🎁 Промокоды — все аккаунты", "promo_group")],
         [("💬 Периодические сообщения — группа", "repeat_group")],
         [("⏹ Остановить периодические сообщения", "repeat_group_stop")],
         [("📈 Ресурсы хостинга", "resources")],
@@ -574,6 +575,7 @@ def control_keyboard(prefix):
         [("📝 Текст", f"b:{prefix}:text"), ("🔘 Кнопки", f"b:{prefix}:buttons")],
         [("💬 Чат / команды", f"b:{prefix}:chat"), ("🚶 Ходьба", f"b:{prefix}:walk")],
         [("🎁 Промокоды", f"b:{prefix}:promo")],
+        [("🎁 Промокоды — все аккаунты", "promo_group")],
         [("💬 Периодические сообщения", f"b:{prefix}:repeat")],
         [("👥 Выбрать несколько аккаунтов", "repeat_group")],
         [("⏹ Остановить отправку", f"b:{prefix}:repeat_stop")],
@@ -715,6 +717,45 @@ async def receive_repeat(update, context, value):
     data.clear()
     markup = menu() if grouped else control_keyboard(f"{context.bot_data['batch']}:{numbers[0]}")
     await update.effective_message.reply_text(f"Запрос передан: аккаунтов {size}, по {count} сообщений; общий интервал {interval} сек., отправка по очереди.", reply_markup=markup)
+
+
+async def promo_group_action(update, context):
+    context.user_data.clear()
+    totals = {"queued": 0, "done": 0, "busy": 0, "waiting": 0, "old": 0, "error": 0}
+    for number, entry in sorted(bots(context).items()):
+        if entry["process"].poll() is not None:
+            continue
+        details = read_status(entry)
+        if details.get("promo_sent_count", 0) >= 2:
+            totals["done"] += 1
+            continue
+        if "promo_ready" not in details:
+            totals["old"] += 1
+            continue
+        path = entry["status"].with_name("control_request.json")
+        if details.get("promo_active") or path.exists() or rakbot.repeat_busy(entry["status"]):
+            totals["busy"] += 1
+            continue
+        if not details.get("promo_ready"):
+            totals["waiting"] += 1
+            continue
+        try:
+            rakbot.write_json_atomic(path, {"action": "promo", "value": None, "time": time.time()})
+        except OSError:
+            totals["error"] += 1
+        else:
+            totals["queued"] += 1
+    await update.effective_message.reply_text(
+        "Промокоды — аккаунты этого контейнера\n"
+        f"Поставлено в очередь: {totals['queued']}\n"
+        f"Оба кода уже отправлены: {totals['done']}\n"
+        f"Заняты: {totals['busy']}\n"
+        f"Ожидают авторизации, спавна или окончания пролога: {totals['waiting']}\n"
+        f"Нет нового статуса (старый процесс или запуск): {totals['old']}\n"
+        f"Ошибки записи: {totals['error']}\n"
+        "Результат активации проверяйте в логах каждого аккаунта.",
+        reply_markup=menu(),
+    )
 
 
 async def queue_control(update, context, entry, number, action, value=None, dialog=None):
@@ -919,6 +960,8 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                                                       reply_markup=keyboard([[("↩ Отмена", "menu")]]))
     elif action == "resources":
         await update.effective_message.reply_text("Ресурсы хостинга\n\n" + resource_summary(context.bot_data) + memory_summary(context.bot_data), reply_markup=menu())
+    elif action == "promo_group":
+        await promo_group_action(update, context)
     elif action in ("repeat_group", "repeat_group_stop"):
         await repeat_group_action(update, context, action)
     elif action == "status":

@@ -954,6 +954,10 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                                     "skip_attempted" if tutorial_skip_attempted else "waiting_quest")
                                    if tutorial_seen and mode == "auto" else None,
                        "cuffsoff_sent": cuffsoff_sent, "promo_sent_count": promo_next_index,
+                       "promo_active": promo is not None,
+                       "promo_ready": (state in ("authenticated", "submitted") and spawn_queued
+                                       and promo is None and repeat is None and promo_next_index < 2
+                                       and (tutorial_finished or (mode != "auto" and not tutorial_seen))),
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events), "client_version": client_version,
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,

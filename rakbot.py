@@ -28,6 +28,30 @@ def quest_words(value):
     return re.sub(r"\{[0-9a-fA-F]{6,8}\}", "", str(value or "")).casefold().replace("ё", "е").strip()
 
 
+def registration_skin_pool(gender):
+    # Candidate starter IDs; override with the server's confirmed starter list.
+    defaults = "78,79" if gender == 0 else "77,75"
+    name = "BOT_STARTER_SKINS_MALE" if gender == 0 else "BOT_STARTER_SKINS_FEMALE"
+    raw = os.environ.get(name, defaults)
+    ids = tuple(dict.fromkeys(int(item.strip()) for item in raw.split(",") if item.strip()))
+    if not ids or any(item < 0 or item > 65535 for item in ids):
+        raise ValueError(f"Invalid {name}")
+    return ids
+
+
+def stop_quest_row(title, info, style, button1):
+    if quest_words(title) != "управление заданием" or style not in (2, 4, 5) or quest_words(button1) != "выбрать":
+        return None
+    rows = str(info or "").replace("\r\n", "\n").split("\n")
+    if style == 5:
+        rows = rows[1:]
+    for index, row in enumerate(rows):
+        label = re.sub(r"^\d+[.)]\s*", "", quest_words(row.split("\t", 1)[0]))
+        if label == "прекратить прохождение":
+            return index
+    return None
+
+
 def is_uncle_slava(value):
     return bool(re.search(r"\bдяд(?:я|и|е|ю|ей)\s+слав(?:а|ы|е|у|ой)\b", quest_words(value)))
 
@@ -131,7 +155,9 @@ def worker(profile, mode):
     repeat = None
     quest = {"registered": False, "submitted_at": None, "seen": False,
              "sent_at": None, "response": None, "state": "",
-             "uncle_seen": False, "exit_pending": None, "exit_count": 0, "last_exit": 0.0}
+             "uncle_seen": False, "exit_pending": None, "exit_count": 0, "last_exit": 0.0,
+             "quest_ui_at": None, "quest_ui_exit_at": None, "finished": False,
+             "cinematic_at": None, "cinematic_count": 0}
     events = deque(maxlen=12)
     lock = Lock()
     spawn_options = None
@@ -171,6 +197,12 @@ def worker(profile, mode):
     def on_chat(api, message):
         with lock:
             recent_text.append("Чат: " + clean(message))
+            if re.search(r"прохождение\s+пролога\s+прекращено", quest_words(message)):
+                quest["finished"] = True
+                quest["response"] = None
+                quest["exit_pending"] = None
+                quest["state"] = "Сервер подтвердил отмену пролога"
+                note(quest["state"])
 
     @emitter.on("OnGameText", sync=True)
     def on_game_text(api, style, duration, text):
@@ -182,6 +214,15 @@ def worker(profile, mode):
         set_screen("Диалог", f"{title or ''}\n{info or ''}", (button1, button2))
         with lock:
             quest["response"] = None
+            if quest["finished"]:
+                return
+            row = stop_quest_row(title, info, style, button1)
+            recent_registration = quest["submitted_at"] is not None and time.monotonic() - quest["submitted_at"] <= 180
+            if row is not None and (quest["uncle_seen"] or recent_registration):
+                quest["response"] = ("list", row)
+                quest["state"] = "Найден пункт «Прекратить прохождение»"
+                note("Меню управления заданием: выбран пункт прекращения, не перезапуск")
+                return
             if quest["sent_at"] is None or time.monotonic() - quest["sent_at"] > 30 or quest["state"] != "Команда /stopq отправлена":
                 return
             context = f"{title or ''}\n{info or ''}"
@@ -268,6 +309,7 @@ def worker(profile, mode):
                 quest["seen"] = True
             if is_uncle_slava(text):
                 quest["uncle_seen"] = True
+                quest["quest_ui_at"] = time.monotonic()
                 note("Распознано задание Дяди Славы (интерфейс 39)")
 
     @emitter.on("onReceiveJSON", sync=True)
@@ -335,7 +377,15 @@ def worker(profile, mode):
     def on_cinematic(api, name):
         with lock:
             screen["Катсцена"] = clean(name) or "(без названия)"
-            note("Получена катсцена")
+            quest["cinematic_at"] = time.monotonic()
+            quest["cinematic_count"] += 1
+            note(f"Катсцена #{quest['cinematic_count']} получена; автоматический пропуск движком включён")
+
+    @emitter.on("onSendJSON", sync=True)
+    def on_send_ui(api, interface_id, data):
+        if interface_id == InterfaceID.CINEMATIC and isinstance(data, dict) and data.get("t") == 1:
+            with lock:
+                note("Отправлен запрос пропуска катсцены (76)")
 
     @emitter.on("onDisconnect", sync=True)
     def on_disconnect(api):
@@ -348,6 +398,10 @@ def worker(profile, mode):
             quest["uncle_seen"] = False
             quest["exit_count"] = 0
             quest["last_exit"] = 0.0
+            quest["quest_ui_at"] = None
+            quest["quest_ui_exit_at"] = None
+            quest["cinematic_at"] = None
+            quest["cinematic_count"] = 0
             quest["sent_at"] = None
             if quest["state"] == "Команда /stopq отправлена":
                 quest["state"] = "Соединение прервано; отмена не подтверждена"
@@ -389,13 +443,20 @@ def worker(profile, mode):
     bot = None
     try:
         report("connecting")
+        gender = secrets.randbelow(2) if mode == "auto" else 0
+        skin = secrets.choice(registration_skin_pool(gender)) if mode == "auto" else 78
+        if mode == "auto":
+            with lock:
+                note(f"Выбран пол: {gender}; стартовый скин: {skin}")
         bot = Bot(
             account["ip"], account["port"], account["nick"],
             sync_scheduler=PlayerSyncScheduler(), fps=50,
             registration=RegistrationConfig(
-                enabled=True, auto_login=(mode == "existing"), password=account["password"]
+                enabled=True, auto_login=(mode == "existing"), password=account["password"],
+                gender=gender, skin=skin
             ),
         )
+        bot.session.json_ui.config.auto_close_cinematic = True
         original_handle = bot.session.registration.handle
 
         def handle_auth(packet):
@@ -455,7 +516,20 @@ def worker(profile, mode):
                         quest["exit_pending"] = None
                         quest["exit_count"] += 1
                         quest["last_exit"] = now
-                    should_cancel = (quest["sent_at"] is None and state in ("submitted", "authenticated")
+                    # Wait until the intro skip was requested before handling the quest UI.
+                    cinematic_ready = quest["cinematic_at"] is None or now - quest["cinematic_at"] >= 2
+                    try_quest_exit = (not quest["finished"] and state in ("submitted", "authenticated")
+                                      and quest["quest_ui_at"] is not None and quest["quest_ui_exit_at"] is None
+                                      and quest["response"] is None and quest["sent_at"] is None
+                                      and exit_action is None and cinematic_ready)
+                    if try_quest_exit:
+                        quest["quest_ui_exit_at"] = now
+                        quest["state"] = "Запрошен выход из интерфейса задания"
+                    ui_wait = quest["quest_ui_exit_at"] is not None and now - quest["quest_ui_exit_at"] < 6
+                    should_cancel = (not quest["finished"] and quest["sent_at"] is None and state in ("submitted", "authenticated")
+                                     and not try_quest_exit and not ui_wait and cinematic_ready
+                                     and quest["response"] is None
+                                     and quest["state"] != "Ответ на диалог отправлен"
                                      and exit_action is None and now - quest["last_exit"] >= 2
                                      and (quest["uncle_seen"] or (mode == "auto" and quest["submitted_at"] is not None
                                      and (quest["seen"] or spawn_queued or now - quest["submitted_at"] >= 12))))
@@ -464,9 +538,14 @@ def worker(profile, mode):
                         quest["state"] = "Команда /stopq отправлена"
                     response = quest["response"]
                     quest["response"] = None
-                    if quest["sent_at"] is not None and now - quest["sent_at"] > 30 and quest["state"] == "Команда /stopq отправлена":
+                    if response is None and quest["sent_at"] is not None and now - quest["sent_at"] > 30 and quest["state"] == "Команда /stopq отправлена":
                         quest["state"] = "Диалог подтверждения не распознан"
                         response = None
+                if try_quest_exit:
+                    # Generic interface close is supported by the engine; exact quest icon packet is not documented.
+                    sent = bot.api.close_interface(InterfaceID.QUEST_TASK)
+                    with lock:
+                        note("Запрос закрытия интерфейса 39: " + ("в очереди" if sent else "не отправлен"))
                 if exit_action is not None:
                     kind, value, _ = exit_action
                     try:

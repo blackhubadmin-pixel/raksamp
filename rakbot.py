@@ -951,7 +951,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     with lock:
                         task_snapshot = screen.get("Задание")
                         checkpoint_snapshot, target_source = select_story_target(
-                            task_snapshot, checkpoint, race_checkpoint, world_labels.values())
+                            task_snapshot, checkpoint, race_checkpoint, world_labels.values(),
+                            map_icons.values(), server_position)
                         marker_count = len(map_icons)
                         label_count = len(world_labels)
                         npc_snapshot = (screen.get("NPC"), tuple(buttons.get("NPC", ()))) if screen.get("NPC") else None

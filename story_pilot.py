@@ -103,6 +103,23 @@ def select_story_target(task, checkpoint, race_checkpoint, labels,
     return None, None
 
 
+def nearby_pickups(api, position, radius=3.0):
+    """Use only IDs and coordinates of actual streamed pickups."""
+    if not finite_coords(position, 3):
+        return []
+    found = []
+    for pickup_id, item in api.getallpickups().items():
+        if type(pickup_id) is not int or pickup_id < 0 or not isinstance(item, dict):
+            continue
+        point = tuple(item.get(k) for k in ("x", "y", "z"))
+        if finite_coords(point, 3):
+            distance = math.dist(position[:3], point)
+            if distance <= radius:
+                found.append({"id": pickup_id, "position": point, "distance": round(distance, 2),
+                              "model": item.get("model_id")})
+    return sorted(found, key=lambda p: p["distance"])
+
+
 class StoryPilot:
     def __init__(self, enabled=False):
         self.enabled = enabled
@@ -110,6 +127,7 @@ class StoryPilot:
         self.status = "Ожидание первого задания" if enabled else "Выключено"
         self.task = None
         self.walk_key = self.npc_key = self.dialog_key = None
+        self.interact_key = None
 
     def pause(self, api, reason="Остановлено вручную"):
         self.enabled = False
@@ -121,15 +139,17 @@ class StoryPilot:
         self.enabled = True
         self.status = "Ожидание задания"
         self.walk_key = self.npc_key = self.dialog_key = None
+        self.interact_key = None
 
     def reset_connection(self):
         self.active = False
         self.task = None
         self.walk_key = self.npc_key = self.dialog_key = None
+        self.interact_key = None
         if self.enabled:
             self.status = "Ожидание первого задания после подключения"
 
-    def tick(self, api, task, checkpoint, npc, offered, frozen):
+    def tick(self, api, task, checkpoint, npc, offered, frozen, target_source=None, textdraws=()):
         if not self.enabled:
             return
         task = normalize(task)
@@ -148,6 +168,7 @@ class StoryPilot:
         if task != self.task:
             self.task = task
             self.walk_key = None
+            self.interact_key = None
         dialog = api.GetDialog()
         if dialog and dialog.get("dialog_id") not in (None, -1, 65535):
             title = normalize(dialog.get("dialog_title"))
@@ -228,6 +249,32 @@ class StoryPilot:
         target = tuple(checkpoint[:3])
         radius = max(0.5, min(float(checkpoint[3]), 5.0))
         if math.dist(position[:3], target) <= radius:
+            if task in (START, RETURN_SLAVA) and target_source in (
+                    "подход непосредственно к Дяде Славе", "3D-подпись Дядя Слава",
+                    "ближайшая 3D-подпись Дядя Слава"):
+                if self.interact_key is not None:
+                    self.status = "Взаимодействие отправлено; ожидание диалога Дяди Славы"
+                    return
+                # Prefer a real, explicitly offered interaction button.
+                choices = [key for key, text, selectable in textdraws
+                           if type(key) is int and selectable and normalize(text) in
+                           ("взаимодействовать", "взаимодействие", "поговорить", "поговорить с дядей славой")]
+                if len(choices) == 1:
+                    self.interact_key = ("textdraw", choices[0])
+                    api.sendClickTextdraw(choices[0])
+                    self.status = f"Взаимодействие с Дядей Славой: кнопка {choices[0]}"
+                    return
+                # Never confuse a map icon or 3D label ID with a pickup ID.
+                pickups = nearby_pickups(api, position)
+                if len(choices) == 0 and len(pickups) == 1:
+                    pickup = pickups[0]
+                    self.interact_key = ("pickup", pickup["id"])
+                    api.pickup_interact(pickup["id"])
+                    self.status = f"Взаимодействие с Дядей Славой: pickup {pickup['id']}"
+                else:
+                    self.status = ("У Дяди Славы; однозначная кнопка не найдена; "
+                                   f"кнопок: {len(choices)}, ближайших pickup: {len(pickups)}")
+                return
             self.status = "У контрольной точки; ожидание нового события"
             return
         key = (task, target)

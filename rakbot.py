@@ -793,7 +793,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             details = {"state": state, "failure": last_failure, "spawn_options": spawn_options,
                        "spawn_queued": spawn_queued, "position": server_position,
                        "events": list(events), "client_version": client_version,
-                       "story": story.status,
+                       "story": clean(story.status),
                        "character": character, "frozen": frozen, "checkpoint": checkpoint,
                        "inventory": inventory, "players_view": players_view, "control_result": control_result,
                        "interface_events": list(interface_events),
@@ -912,7 +912,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                         story.status = "Автоквест остановлен: " + type(exc).__name__
                     if story.status != previous_story:
                         with lock:
-                            note("Начальные квесты: " + story.status)
+                            note("Начальные квесты: " + clean(story.status))
                 execute_repeat(bot.api, auth_state)
                 api = bot.api
                 dialog = api.GetDialog()

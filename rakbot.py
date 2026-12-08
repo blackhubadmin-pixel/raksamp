@@ -242,6 +242,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     from logic.registration import RegistrationConfig
     from logic.events import emitter
     from samp.interfaces import InterfaceID
+    from samp.constants import PacketID
     from samp.sync import PlayerSyncScheduler
     from samp.packets import RPC_BUILDERS
 
@@ -286,6 +287,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     network_failure = None
     last_failure = None
     connection_stage = "initialization"
+    disconnect_reason = None
     screen = {}
     buttons = {}
     textdraws = {}
@@ -563,6 +565,17 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             screen["Катсцена"] = clean(name) or "(без названия)"
             note("Получена катсцена")
 
+    @emitter.on("onReceivePacket", key=PacketID.DISCONNECTION_NOTIFICATION, sync=True)
+    def on_disconnect_packet(api, packet_id, body):
+        nonlocal disconnect_reason
+        # The engine's generic disconnect callback drops the packet's reason.
+        raw = bytes(body or b"")
+        decoded = raw.decode("utf-8", errors="replace").strip("\x00 \r\n\t")
+        decoded = "".join(ch for ch in decoded if ch.isprintable())
+        with lock:
+            disconnect_reason = (clean(decoded[:240]) if decoded else
+                                 f"Текст причины отсутствует ({len(raw)} байт)")
+    
     @emitter.on("disconnect", sync=True)
     def on_disconnect(api):
         nonlocal spawn_options, spawn_queued, server_position, network_failure, last_failure
@@ -586,8 +599,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     if handshake in ("open_connection_reply", "auth_key", "connection_request_accepted", "init_game"):
                         stage = "handshake:" + handshake
                 last_failure = {"code": "disconnected", "stage": stage,
-                                "reason": "Сервер прислал отключение без кода причины"}
-                note("Отключение на этапе " + stage)
+                                "reason": disconnect_reason or "Сервер прислал отключение без кода причины"}
+                note("Отключение на этапе " + stage + ": " + last_failure["reason"])
             spawn_options = None
             spawn_queued = False
             server_position = None

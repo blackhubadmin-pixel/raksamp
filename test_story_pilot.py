@@ -1,5 +1,5 @@
 import unittest
-from story_pilot import StoryPilot
+from story_pilot import StoryPilot, select_story_target
 
 class FakeAPI:
     def __init__(self):
@@ -17,6 +17,22 @@ class FakeAPI:
         return True
 
 class StoryTests(unittest.TestCase):
+    def test_target_sources(self):
+        task = "Подойти к дяде Славе"
+        self.assertEqual(select_story_target(task, [1,2,3,4], [5,6,7,8], []),
+                         ((1,2,3,4), "checkpoint"))
+        self.assertEqual(select_story_target(task, None, [5,6,7,8], []),
+                         ((5,6,7,8), "race checkpoint"))
+        label = {"text": "{FFFFFF}Дядя Слава", "position": [11,22,33], "attached": False}
+        self.assertEqual(select_story_target(task, None, None, [label]),
+                         ((11,22,33,2.0), "3D-подпись Дядя Слава"))
+        self.assertEqual(select_story_target(task, None, None, [dict(label, attached=True)]),
+                         (None, None))
+        self.assertEqual(select_story_target(task, None, None, [label, dict(label, position=[1,2,3])]),
+                         (None, None))
+        self.assertEqual(select_story_target("Подойти к магазину", None, None, [label]),
+                         (None, None))
+
     def test_checkpoint_once(self):
         p, api = StoryPilot(True), FakeAPI()
         for _ in range(2):

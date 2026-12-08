@@ -6,6 +6,37 @@ def normalize(value):
     return " ".join(re.sub(r"\{[0-9a-fA-F]{6,8}\}", "", str(value or "")).casefold().replace("ё", "е").split())
 
 START = "подойти к дяде славе"
+RETURN_SLAVA = "вернуться к дяде славе"
+# Observed in the two Novgorod tutorial recordings. Repeated tasks are
+# distinguished by server context, not a guessed step counter.
+STORY_STAGES = {
+    START: "walk",
+    "перекусить в уличном киоске": "walk",
+    RETURN_SLAVA: "return",
+    "подойти к парковке автомобилей": "walk",
+    'сесть в "ласточку" дяди славы': "vehicle_entry",
+    "заведите двигатель автомобиля": "engine",
+    'отправиться в магазин "24/7"': "drive",
+    "выйти из магазина": "walk",
+    "сесть в автомобиль": "vehicle_entry",
+    "отправиться в стайлинг-центр": "drive",
+    "ехать на заправку": "drive",
+    "отъехать от заправки": "drive",
+    "купить канистру с бензином": "walk",
+    'войти в магазин "24/7"': "walk",
+    'выйти из магазина "24/7"': "walk",
+    "отправиться в арзамас": "drive",
+    "отправиться к шахте": "drive",
+    "войти в шахту": "walk",
+    "переодеться в рабочую форму": "work",
+    "сдайте руду на ленту": "work",
+    "уволиться с работы и сдать форму": "work",
+    "выйти из шахты": "walk",
+    "нажми [получить], чтобы открыть свой подарок": "reward",
+}
+
+def stage_kind(task):
+    return STORY_STAGES.get(normalize(task).replace("«", '"').replace("»", '"'))
 MOVE = ("подой", "дой", "добер", "отправ", "пройд", "посет", "поговор", "следуй", "иди", "идти", "найди", "направ")
 CONTINUE = frozenset(("далее", "продолжить", "дальше", "начать", "начать задание", "продолжить обучение", "принять задание", "выполнить задание", "продолжить разговор"))
 FINISH = ("обучение завершено", "начальные квесты завершены", "сюжетная линия завершена")
@@ -19,7 +50,17 @@ def select_story_target(task, checkpoint, race_checkpoint, labels,
     for source, point in (("checkpoint", checkpoint), ("race checkpoint", race_checkpoint)):
         if finite_coords(point, 4) and point[3] > 0:
             return tuple(point[:4]), source
-    if normalize(task) != START:
+    task = normalize(task)
+    if task not in (START, RETURN_SLAVA):
+        # The recordings do not establish that type 85 is exclusive to quests.
+        # Only accept a single nearby marker for a recognized pedestrian stage.
+        if stage_kind(task) == "walk" and finite_coords(player_position, 3):
+            markers = {tuple(icon["position"][:3]) for icon in map_icons
+                       if icon.get("type") == 85 and finite_coords(icon.get("position"), 3)}
+            if len(markers) == 1:
+                point = next(iter(markers))
+                if math.dist(point, player_position[:3]) <= 35 and abs(point[2]-player_position[2]) <= 3:
+                    return (*point, 0.75), "ближняя метка карты 85"
         return None, None
     matches = set()
     for label in labels:
@@ -160,10 +201,21 @@ class StoryPilot:
                 return
         else:
             self.npc_key = None
-        if frozen is True or api.getbotsyncstate() != "onfoot":
+        kind = stage_kind(task)
+        if frozen is True:
+            self.status = "Ожидание разблокировки управления"
+            return
+        sync = api.getbotsyncstate()
+        if kind in ("vehicle_entry", "engine", "work", "reward"):
+            self.status = "Этап распознан; требуется подтверждённое действие: " + task[:120]
+            return
+        if kind == "drive" or (kind == "return" and sync != "onfoot"):
+            self.status = "Этап распознан; необходим дорожный маршрут: " + task[:120]
+            return
+        if sync != "onfoot":
             self.status = "Ожидание пешего управления"
             return
-        if not task.startswith(MOVE):
+        if kind not in ("walk", "return") and not task.startswith(MOVE):
             self.status = "Нераспознанный этап: " + task[:120]
             return
         if not finite_coords(checkpoint, 4) or checkpoint[3] <= 0:

@@ -559,6 +559,8 @@ def control_keyboard(prefix):
         [("📋 Диалоги", f"b:{prefix}:dialog"), ("👤 Персонаж", f"b:{prefix}:character")],
         [("👥 Игроки", f"b:{prefix}:players"), ("🎒 Инвентарь", f"b:{prefix}:inventory")],
         [("▶ Начальные квесты", f"b:{prefix}:story_start"), ("⏸ Стоп квестов", f"b:{prefix}:story_stop")],
+        [("⏺ Запись маршрута", f"b:{prefix}:route_start"), ("⏹ Стоп записи", f"b:{prefix}:route_stop")],
+        [("📄 Скачать маршрут JSON", f"b:{prefix}:route_export")],
         [("🔧 Интерфейсы", f"b:{prefix}:interfaces")],
         [("↩ К боту", f"b:{prefix}:status"), ("↩ Меню", "menu")],
     ])
@@ -715,9 +717,20 @@ async def show_control(update, context, number, action):
     result = details.get("control_result")
     character = details.get("character") or {}
     if action == "control":
-        await update.effective_message.reply_text(title + "\nВыберите действие:" + (f"\nПоследний результат: {result}" if result else ""), reply_markup=markup)
+        route = details.get("route") or {}
+        recording = (f"\nЗапись: {'идёт' if route.get('active') else 'остановлена'}, событий: {route.get('events', 0)}" if route else "")
+        await update.effective_message.reply_text(title + "\nВыберите действие:" + recording + (f"\nПоследний результат: {result}" if result else ""), reply_markup=markup)
         return
-    if action in ("halt", "players", "inventory", "story_start", "story_stop"):
+    if action == "route_export":
+        path = entry["status"].with_name("quest_route.json")
+        if not path.is_file():
+            await update.effective_message.reply_text("Маршрут ещё не записан.", reply_markup=markup)
+            return
+        with path.open("rb") as document:
+            await update.effective_message.reply_document(document=document, filename="quest_route.json",
+                caption="Последний сохранённый маршрут. Если запись идёт, файл может отставать на несколько секунд.", reply_markup=markup)
+        return
+    if action in ("halt", "players", "inventory", "story_start", "story_stop", "route_start", "route_stop"):
         if action == "inventory" and details.get("inventory") is not None:
             await update.effective_message.reply_text(title + "\nПоследний полученный инвентарь:\n" + str(details["inventory"])[:1800])
         if action == "players" and details.get("players_view") is not None:
@@ -833,7 +846,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             return
         context.args = [parts[2]]
         handler = {"status": status_command, "logs": logs_command, "stop": stop_command}.get(parts[3])
-        if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog", "story_start", "story_stop") and len(parts) == 4:
+        if parts[3] in ("control", "text", "buttons", "interfaces", "chat", "walk", "halt", "coords", "character", "players", "inventory", "dialog", "story_start", "story_stop", "route_start", "route_stop", "route_export") and len(parts) == 4:
             await show_control(update, context, parts[2], parts[3])
         elif parts[3] in ("repeat", "repeat_stop") and len(parts) == 4:
             await repeat_action(update, context, parts[2], parts[3])

@@ -36,7 +36,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.c.get("/api/state",headers=signed()).json["balance"],50000)
 
     def test_catalog(self):
-        self.assertEqual(len(self.c.get("/api/catalog").json["cases"]),22)
+        d=self.c.get("/api/catalog").json
+        self.assertEqual(len(d["cases"]),22)
+        self.assertGreaterEqual(len(d["gifts"]),100)
+        self.assertTrue(all(c["preview_slugs"] for c in d["cases"]))
 
     def test_open_idempotent(self):
         data={"case_id":"case_01","request_id":str(uuid.uuid4())}

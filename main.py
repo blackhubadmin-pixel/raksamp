@@ -22,14 +22,11 @@ DB = os.getenv("DB_PATH", "neon_case.sqlite3")
 INITIAL = 50000
 CATALOG = json.loads((ROOT / "cases.json").read_text(encoding="utf-8"))["cases"]
 CASES = {c["id"]: c for c in CATALOG}
-PRIZES = [
-    {"name": "Неоновый кристалл", "icon": "💎", "rarity": "Коллекционный"},
-    {"name": "Космическая капсула", "icon": "🪐", "rarity": "Коллекционный"},
-    {"name": "Светящийся робот", "icon": "🤖", "rarity": "Коллекционный"},
-    {"name": "Звёздный талисман", "icon": "🌟", "rarity": "Коллекционный"},
-    {"name": "Синий тотем", "icon": "🌀", "rarity": "Коллекционный"},
-    {"name": "Радужный медведь", "icon": "🧸", "rarity": "Коллекционный"},
-]
+GIFTS = json.loads((ROOT / "gifts.json").read_text(encoding="utf-8"))["gifts"]
+GIFT_MAP = {g["slug"]: g for g in GIFTS}
+def demo_pool(case):
+    return [GIFT_MAP[slug] for slug in case["preview_slugs"]]
+
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 8192
 log = logging.getLogger("neon-case")
@@ -123,12 +120,12 @@ def assets(name):
 
 @app.get("/health")
 def health():
-    return jsonify(ok=True, app="neon-case", version="1.1")
+    return jsonify(ok=True, app="neon-case", version="2.0")
 
 
 @app.get("/api/catalog")
 def catalog():
-    return jsonify(cases=CATALOG, prizes=PRIZES, demo=True, odds="1/6 для каждого из шести вымышленных предметов")
+    return jsonify(cases=CATALOG, gifts=GIFTS, demo=True, odds="Равные шансы в демонстрации")
 
 
 @app.get("/api/state")
@@ -168,7 +165,7 @@ def open_case():
         cur = db.execute("UPDATE users SET balance=balance-? WHERE id=? AND balance>=?", (case["price"],uid,case["price"]))
         if cur.rowcount != 1:
             return jsonify(error="Недостаточно условных очков"), 409
-        prize = secrets.choice(PRIZES)
+        prize = secrets.choice(demo_pool(case))
         db.execute("INSERT INTO collection(uid,case_id,item,created,request_id) VALUES(?,?,?,?,?)",
                    (uid,case["id"],json.dumps(prize,ensure_ascii=False),int(time.time()),rid))
         return jsonify(prize=prize,state=state(db,uid))
@@ -233,12 +230,12 @@ def bot_loop():
 def main():
     logging.basicConfig(level=logging.INFO)
     if not TOKEN:
-        raise SystemExit("Укажи новый BOT_TOKEN в переменных окружения.")
+        raise SystemExit("Укажи BOT_TOKEN в переменных окружения.")
     url = urlsplit(WEBAPP_URL)
     if url.scheme != "https" or not url.hostname:
         raise SystemExit("Укажи публичный HTTPS WEBAPP_URL.")
     init_db()
-    log.info("NEON CASE v1.1 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
+    log.info("NEON CASE v2.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
     Thread(target=bot_loop,daemon=True).start()
     serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)
 

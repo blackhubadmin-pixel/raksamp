@@ -8,7 +8,14 @@
       "tag": "Onyx",
       "icon": "🍜",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "instantramen",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": true
     },
     {
       "id": "case_02",
@@ -17,7 +24,14 @@
       "tag": "Onyx",
       "icon": "🐶",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "snoopdogg",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": true
     },
     {
       "id": "case_03",
@@ -26,7 +40,14 @@
       "tag": "Black",
       "icon": "🚀",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "stellarrocket",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": true
     },
     {
       "id": "case_04",
@@ -35,7 +56,14 @@
       "tag": "Onyx",
       "icon": "🧸",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "voodoodoll",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": true
     },
     {
       "id": "case_05",
@@ -44,7 +72,14 @@
       "tag": "Black",
       "icon": "🏆",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "heartlocket",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": true
     },
     {
       "id": "case_06",
@@ -53,7 +88,14 @@
       "tag": "Black",
       "icon": "🏎️",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "lowrider",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": true
     },
     {
       "id": "case_07",
@@ -62,7 +104,14 @@
       "tag": "",
       "icon": "🧸",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "toybear",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_08",
@@ -71,7 +120,14 @@
       "tag": "",
       "icon": "🎮",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "recordplayer",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_09",
@@ -80,7 +136,14 @@
       "tag": "",
       "icon": "🦋",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "joyfulbundle",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_10",
@@ -89,7 +152,14 @@
       "tag": "",
       "icon": "💀",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "electricskull",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_11",
@@ -98,7 +168,14 @@
       "tag": "",
       "icon": "🪔",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "genielamp",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_12",
@@ -107,7 +184,14 @@
       "tag": "",
       "icon": "🧴",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "perfumebottle",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_13",
@@ -116,7 +200,14 @@
       "tag": "",
       "icon": "⌚",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "khabibspapakha",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_14",
@@ -125,7 +216,14 @@
       "tag": "",
       "icon": "🎁",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "swagbag",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_15",
@@ -134,7 +232,14 @@
       "tag": "",
       "icon": "💍",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "nailbracelet",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_16",
@@ -143,7 +248,14 @@
       "tag": "",
       "icon": "💎",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "astralshard",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_17",
@@ -152,7 +264,14 @@
       "tag": "",
       "icon": "🛡️",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "heroichelmet",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_18",
@@ -161,7 +280,14 @@
       "tag": "",
       "icon": "📦",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "lootbag",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_19",
@@ -170,7 +296,14 @@
       "tag": "",
       "icon": "🐸",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "plushpepe",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_20",
@@ -179,7 +312,14 @@
       "tag": "",
       "icon": "🦋",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "scaredcat",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_21",
@@ -188,7 +328,14 @@
       "tag": "",
       "icon": "🪐",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "durovscap",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     },
     {
       "id": "case_22",
@@ -197,7 +344,14 @@
       "tag": "",
       "icon": "👑",
       "original_prizes": null,
-      "original_probabilities": null
+      "original_probabilities": null,
+      "preview_slugs": [
+        "preciouspeach",
+        "whipcupcake",
+        "swisswatch",
+        "magicpotion"
+      ],
+      "new_badge": false
     }
   ]
 }

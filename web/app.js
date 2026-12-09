@@ -1,48 +1,22 @@
 'use strict';
-const $=id=>document.getElementById(id);
-const tg=window.Telegram?.WebApp;
-if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#111019');tg.setBackgroundColor('#111019');}catch(_){}}
-let catalog=[],prizes=[],state=null,filter='all',selected=null,busy=false,pending=null;
-const fmt=new Intl.NumberFormat('ru-RU');
-const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
-async function api(path,body){
- const opt={headers:{'X-Telegram-Init-Data':tg?.initData||''},cache:'no-store'};
- if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body);}
- const r=await fetch('/api/'+path,opt);const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;
-}
-function renderState(s){
- state=s;$('balance').textContent=fmt.format(s.balance);$('name').textContent=s.name;$('stats').textContent='Открытий: '+s.total;
- $('bonus').disabled=!s.can_bonus;$('bonus').textContent=s.can_bonus?'Ежедневные 10 000 демо-очков':'Бонус уже получен';
- const items=$('items');items.replaceChildren();
- if(!s.items.length)items.append(make('p','muted','Коллекция пока пуста.'));
- for(const p of s.items){const el=make('article','item');el.append(make('div','art',p.icon),make('strong','',p.name),make('div','muted',p.rarity));items.append(el);}
-}
-function renderCases(){
- const root=$('cases');root.replaceChildren();let visible=catalog.filter(c=>filter==='all'||(filter==='standard'?!c.tag:c.tag===filter));
- $('count').textContent=visible.length;
- for(const c of visible){const b=make('button','case'),art=make('div','art',c.icon),m=make('div','case-meta');if(c.tag)art.append(make('span','tag',c.tag));m.append(make('strong','',c.name),make('span','price','◇ '+fmt.format(c.price)));b.append(art,m);b.onclick=()=>showCase(c);root.append(b);}
-}
-function showCase(c){
- selected=c;pending=null;$('caseName').textContent=c.name;$('caseArt').textContent=c.icon;$('casePrice').textContent=fmt.format(c.price)+' условных очков';$('result').textContent='';
- $('open').disabled=!state;$('open').textContent=state?'Открыть демо':'Открой через Telegram';
- $('prizes').replaceChildren();for(const p of prizes){const el=make('div','prize');el.append(make('b','',p.icon),make('span','',p.name));$('prizes').append(el);}
- $('modal').showModal();
-}
-$('close').onclick=()=>{if(!busy)$('modal').close();};
-$('modal').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-$('open').onclick=async()=>{
- if(!state||!selected||busy)return;
- busy=true;$('open').disabled=true;$('close').disabled=true;$('result').textContent='Открываем…';
- pending=pending||crypto.randomUUID();
- try{
-  const d=await api('open',{case_id:selected.id,request_id:pending});pending=null;renderState(d.state);
-  $('caseArt').classList.remove('spin');void $('caseArt').offsetWidth;$('caseArt').classList.add('spin');
-  $('caseArt').textContent=d.prize.icon;$('result').textContent=d.prize.name+' добавлен в коллекцию';
-  tg?.HapticFeedback?.notificationOccurred('success');
- }catch(e){$('result').textContent=e.message;}
- finally{busy=false;$('open').disabled=false;$('close').disabled=false;}
-};
+const $=id=>document.getElementById(id),tg=window.Telegram?.WebApp;
+if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#18191c');tg.setBackgroundColor('#18191c');}catch(_){}}
+let cases=[],gifts=[],map={},state=null,selected=null,busy=false,pending=null;
+const fmt=new Intl.NumberFormat('ru-RU'),make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+async function api(path,body){const opt={headers:{'X-Telegram-Init-Data':tg?.initData||''},cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body);}const r=await fetch('/api/'+path,opt);const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
+function img(g,cls=''){const e=make('img',cls);e.alt=g?.name||'Изображение недоступно';e.loading='lazy';e.referrerPolicy='no-referrer';if(g?.image){e.src=g.image;e.onerror=()=>{if(g.fallback&&e.src!==g.fallback){e.src=g.fallback;}else{e.onerror=null;e.removeAttribute('src');e.classList.add('missing');}};}else{e.classList.add('missing');}return e;}
+function art(c){const el=make('div','art');const gs=c.preview_slugs.map(s=>map[s]);el.append(img(gs[0]));if(gs[1])el.append(img(gs[1],'side left'));if(gs[2])el.append(img(gs[2],'side'));return el;}
+function card(c){const el=make('button','case'),badges=make('div','badges'),m=make('div','meta');if(c.new_badge)badges.append(make('span','badge new','Новый'));if(c.tag)badges.append(make('span','badge',c.tag));m.append(make('span','',c.name),make('span','price','◇ '+fmt.format(c.price)));el.append(art(c),badges,m);el.onclick=()=>showCase(c);return el;}
+function giftCard(g){const el=make('article','gift');if(g.image)el.append(img(g));else el.append(make('p','',g.icon||'◇'));el.append(make('p','',g.name),make('small','','Демо'));return el;}
+function showSheet(title){$('sheetTitle').textContent=title;$('sheetBody').replaceChildren();if(!$('sheet').open)$('sheet').showModal();return $('sheetBody');}
+function caseList(){const body=showSheet('Кейсы'),grid=make('div','grid');for(const c of cases)grid.append(card(c));body.append(grid);}
+function giftList(pool=gifts,title='Подарки'){const body=showSheet(title),info=make('p','notice',title==='Подарки'?'Справочный каталог коллекций, не инвентарь Gorilla Case.':'Пример состава. Оригинальные призы и шансы неизвестны.'),search=make('input','search'),grid=make('div','gift-grid');search.placeholder='Поиск подарков';search.type='search';function render(){grid.replaceChildren();for(const g of pool.filter(x=>x.name.toLowerCase().includes(search.value.toLowerCase())))grid.append(giftCard(g));}search.oninput=render;body.append(info,search,grid);render();}
+function page(id){for(const p of ['home','detail','inventory','profile'])$(p).hidden=p!==id;document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===(id==='detail'?'home':id)));window.scrollTo(0,0);}
+function reel(pool,winner){const r=$('reel');r.replaceChildren();const middle=winner||pool[1]||pool[0];r.append(img(pool[0]),img(middle),img(pool[2]||pool[0]));}
+function showCase(c){if(busy)return;if($('sheet').open)$('sheet').close();selected=c;pending=null;page('detail');$('caseName').textContent=c.name;$('result').textContent='';$('open').textContent='Открыть демо · ◇ '+fmt.format(c.price);$('open').disabled=!state;reel(c.preview_slugs.map(s=>map[s]));}
+function renderState(s){state=s;$('balance').textContent=fmt.format(s.balance);$('name').textContent=s.name;$('stats').textContent=s.total+' карточек';$('bonus').disabled=!s.can_bonus;$('bonus').textContent=s.can_bonus?'Бонус':'Получен';const root=$('items');root.replaceChildren();if(!s.items.length)root.append(make('p','notice','Коллекция пуста'));for(const g of s.items)root.append(giftCard(g));}
+$('close').onclick=()=>$('sheet').close();$('casesButton').onclick=caseList;$('allCases').onclick=caseList;$('giftButton').onclick=()=>giftList();$('back').onclick=()=>{if(!busy){page('home');caseList();}};$('prizesButton').onclick=()=>{if(selected)giftList(selected.preview_slugs.map(s=>map[s]),'Демо-призы');};
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(busy)return;if(b.dataset.page==='gifts')giftList();else page(b.dataset.page);});
 $('bonus').onclick=async()=>{if(!state)return;$('bonus').disabled=true;try{renderState(await api('bonus',{}));}catch(e){$('notice').textContent=e.message;$('bonus').disabled=false;}};
-document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));renderCases();});
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{['home','inventory','profile'].forEach(id=>$(id).hidden=id!==b.dataset.page);document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x===b));window.scrollTo(0,0);});
-(async()=>{try{const d=await api('catalog');catalog=d.cases;prizes=d.prizes;renderCases();}catch(e){$('notice').textContent=e.message;return;}try{renderState(await api('state'));}catch(e){$('notice').textContent='Просмотр каталога. '+e.message;$('bonus').disabled=true;}})();
+$('open').onclick=async()=>{if(!selected||!state||busy)return;busy=true;$('open').disabled=true;$('result').textContent='Открываем…';pending=pending||crypto.randomUUID();try{const d=await api('open',{case_id:selected.id,request_id:pending});pending=null;renderState(d.state);reel(selected.preview_slugs.map(s=>map[s]),d.prize);$('reel').classList.remove('spin');void $('reel').offsetWidth;$('reel').classList.add('spin');$('result').textContent=d.prize.name+' — добавлено в демо-коллекцию';}catch(e){$('result').textContent=e.message;}finally{busy=false;$('open').disabled=false;}};
+(async()=>{try{const d=await api('catalog');cases=d.cases;gifts=d.gifts;map=Object.fromEntries(gifts.map(g=>[g.slug,g]));for(const c of cases.slice(0,6))$('featured').append(card(c));for(const g of gifts.slice(0,12))$('strip').append(img(g));$('caseBanner').append(img(map.instantramen));$('giftBanner').append(img(map.plushpepe));}catch(e){$('notice').textContent=e.message;return;}try{renderState(await api('state'));}catch(e){$('notice').textContent='Просмотр каталога. '+e.message;}})();

@@ -2,7 +2,8 @@
 import ipaddress
 import json
 import logging
-import secrets
+import subprocess
+import re
 import socket
 import struct
 import time
@@ -22,31 +23,38 @@ class PingOnly(Exception):
         self.latency = latency
 
 
+def ping_ip(address):
+    """Check ICMP reachability of the host, without a game port."""
+    ip = str(address)
+    try:
+        result = subprocess.run(
+            ['ping', '-n', '-c', '1', '-W', '2', ip],
+            capture_output=True, text=True, timeout=3, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.info('[BRQUERY] %s ICMP unavailable: %s', ip, type(exc).__name__)
+        return False, None
+    if result.returncode != 0:
+        log.info('[BRQUERY] %s ICMP no reply or unavailable (exit=%s)', ip, result.returncode)
+        return False, None
+    match = re.search(r'time[=<]\s*(\d+(?:\.\d+)?)\s*ms', result.stdout)
+    latency = round(float(match.group(1))) if match else None
+    log.info('[BRQUERY] %s ICMP reply: %s ms', ip, latency)
+    return True, latency
+
+
 def query(ip, port):
     address = ipaddress.IPv4Address(ip)
     if not address.is_global or address.is_multicast or not 1 <= port <= 65535:
         raise ValueError('Only public IPv4 game endpoints are supported')
+    reachable, latency = ping_ip(address)
     prefix = b'SAMP' + address.packed + struct.pack('<H', port)
-    latency = None
-    ping_packet = prefix + b'p' + secrets.token_bytes(4)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.connect((str(address), port))
-        sock.settimeout(1.5)
-        started = time.monotonic()
-        try:
-            sock.send(ping_packet)
-            reply = sock.recv(4096)
-            if reply == ping_packet:
-                latency = round((time.monotonic() - started) * 1000)
-                log.info('[BRQUERY] %s:%s ping: %s ms', ip, port, latency)
-            else:
-                log.info('[BRQUERY] %s:%s ping: unexpected reply (%s bytes)', ip, port, len(reply))
-        except OSError as exc:
-            log.info('[BRQUERY] %s:%s ping: %s (errno=%s)', ip, port, type(exc).__name__, exc.errno)
         # A missing ping reply does not prevent a normal information query.
         header = prefix + b'i'
         sock.settimeout(3)
         try:
+            sock.connect((str(address), port))
             sock.send(header)
             deadline = time.monotonic() + 3
             while True:
@@ -64,7 +72,7 @@ def query(ip, port):
                     raise TimeoutError('No valid information reply')
         except (OSError, ValueError) as exc:
             log.info('[BRQUERY] %s:%s info: %s (errno=%s)', ip, port, type(exc).__name__, getattr(exc, 'errno', None))
-            if latency is not None:
+            if reachable:
                 raise PingOnly(latency) from None
             raise
 
@@ -77,7 +85,8 @@ def check(server):
         count, limit = query(ip, port)
         return f'🟢 {name} — {count}/{limit}', count
     except PingOnly as e:
-        return f'🟡 {name} — пинг {e.latency} мс, онлайн недоступен', None
+        detail = f'пинг IP {e.latency} мс' if e.latency is not None else 'IP отвечает'
+        return f'🟡 {name} — {detail}, онлайн недоступен', None
     except (OSError, ValueError):
         return f'🔴 {name} — нет ответа', None
 

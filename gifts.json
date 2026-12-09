@@ -1,863 +1,756 @@
 {
   "source": "https://github.com/Nxrix/Telegram-Gifts/blob/main/data/gifts_names.json",
   "image_reference": "https://github.com/Nxrix/Telegram-Gifts",
-  "note": "Справочные изображения. demo_price — условная стоимость только для демонстрации, не рыночная и не цена оригинального приложения.",
+  "note": "Public reference collection names; not Gorilla Case's actual prizes. Image URLs derived using documented pattern; live availability unverified.",
   "gifts": [
     {
       "name": "Santa Hat",
       "slug": "santahat",
       "image": "https://fragment.com/file/gifts/santahat/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/santahat-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Signet Ring",
       "slug": "signetring",
       "image": "https://fragment.com/file/gifts/signetring/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/signetring-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Precious Peach",
       "slug": "preciouspeach",
       "image": "https://fragment.com/file/gifts/preciouspeach/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/preciouspeach-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Plush Pepe",
       "slug": "plushpepe",
       "image": "https://fragment.com/file/gifts/plushpepe/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/plushpepe-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Spiced Wine",
       "slug": "spicedwine",
       "image": "https://fragment.com/file/gifts/spicedwine/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/spicedwine-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Jelly Bunny",
       "slug": "jellybunny",
       "image": "https://fragment.com/file/gifts/jellybunny/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/jellybunny-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Durov's Cap",
       "slug": "durovscap",
       "image": "https://fragment.com/file/gifts/durovscap/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/durovscap-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Perfume Bottle",
       "slug": "perfumebottle",
       "image": "https://fragment.com/file/gifts/perfumebottle/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/perfumebottle-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Eternal Rose",
       "slug": "eternalrose",
       "image": "https://fragment.com/file/gifts/eternalrose/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/eternalrose-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Berry Box",
       "slug": "berrybox",
       "image": "https://fragment.com/file/gifts/berrybox/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/berrybox-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Vintage Cigar",
       "slug": "vintagecigar",
       "image": "https://fragment.com/file/gifts/vintagecigar/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/vintagecigar-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Magic Potion",
       "slug": "magicpotion",
       "image": "https://fragment.com/file/gifts/magicpotion/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/magicpotion-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Kissed Frog",
       "slug": "kissedfrog",
       "image": "https://fragment.com/file/gifts/kissedfrog/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/kissedfrog-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Hex Pot",
       "slug": "hexpot",
       "image": "https://fragment.com/file/gifts/hexpot/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/hexpot-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Evil Eye",
       "slug": "evileye",
       "image": "https://fragment.com/file/gifts/evileye/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/evileye-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Sharp Tongue",
       "slug": "sharptongue",
       "image": "https://fragment.com/file/gifts/sharptongue/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/sharptongue-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 750
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Trapped Heart",
       "slug": "trappedheart",
       "image": "https://fragment.com/file/gifts/trappedheart/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/trappedheart-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Skull Flower",
       "slug": "skullflower",
       "image": "https://fragment.com/file/gifts/skullflower/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/skullflower-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 750
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Scared Cat",
       "slug": "scaredcat",
       "image": "https://fragment.com/file/gifts/scaredcat/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/scaredcat-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Spy Agaric",
       "slug": "spyagaric",
       "image": "https://fragment.com/file/gifts/spyagaric/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/spyagaric-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 750
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Homemade Cake",
       "slug": "homemadecake",
       "image": "https://fragment.com/file/gifts/homemadecake/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/homemadecake-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Genie Lamp",
       "slug": "genielamp",
       "image": "https://fragment.com/file/gifts/genielamp/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/genielamp-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Lunar Snake",
       "slug": "lunarsnake",
       "image": "https://fragment.com/file/gifts/lunarsnake/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lunarsnake-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 100
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Party Sparkler",
       "slug": "partysparkler",
       "image": "https://fragment.com/file/gifts/partysparkler/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/partysparkler-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Jester Hat",
       "slug": "jesterhat",
       "image": "https://fragment.com/file/gifts/jesterhat/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/jesterhat-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 100
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Witch Hat",
       "slug": "witchhat",
       "image": "https://fragment.com/file/gifts/witchhat/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/witchhat-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Hanging Star",
       "slug": "hangingstar",
       "image": "https://fragment.com/file/gifts/hangingstar/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/hangingstar-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 100
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Love Candle",
       "slug": "lovecandle",
       "image": "https://fragment.com/file/gifts/lovecandle/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lovecandle-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Cookie Heart",
       "slug": "cookieheart",
       "image": "https://fragment.com/file/gifts/cookieheart/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/cookieheart-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Desk Calendar",
       "slug": "deskcalendar",
       "image": "https://fragment.com/file/gifts/deskcalendar/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/deskcalendar-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Jingle Bells",
       "slug": "jinglebells",
       "image": "https://fragment.com/file/gifts/jinglebells/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/jinglebells-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Snow Mittens",
       "slug": "snowmittens",
       "image": "https://fragment.com/file/gifts/snowmittens/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/snowmittens-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Voodoo Doll",
       "slug": "voodoodoll",
       "image": "https://fragment.com/file/gifts/voodoodoll/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/voodoodoll-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Mad Pumpkin",
       "slug": "madpumpkin",
       "image": "https://fragment.com/file/gifts/madpumpkin/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/madpumpkin-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Hypno Lollipop",
       "slug": "hypnolollipop",
       "image": "https://fragment.com/file/gifts/hypnolollipop/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/hypnolollipop-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "B-Day Candle",
       "slug": "bdaycandle",
       "image": "https://fragment.com/file/gifts/bdaycandle/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/bdaycandle-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Bunny Muffin",
       "slug": "bunnymuffin",
       "image": "https://fragment.com/file/gifts/bunnymuffin/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/bunnymuffin-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 200
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Astral Shard",
       "slug": "astralshard",
       "image": "https://fragment.com/file/gifts/astralshard/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/astralshard-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Flying Broom",
       "slug": "flyingbroom",
       "image": "https://fragment.com/file/gifts/flyingbroom/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/flyingbroom-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 200
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Crystal Ball",
       "slug": "crystalball",
       "image": "https://fragment.com/file/gifts/crystalball/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/crystalball-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Eternal Candle",
       "slug": "eternalcandle",
       "image": "https://fragment.com/file/gifts/eternalcandle/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/eternalcandle-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 200
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Swiss Watch",
       "slug": "swisswatch",
       "image": "https://fragment.com/file/gifts/swisswatch/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/swisswatch-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Ginger Cookie",
       "slug": "gingercookie",
       "image": "https://fragment.com/file/gifts/gingercookie/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/gingercookie-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Mini Oscar",
       "slug": "minioscar",
       "image": "https://fragment.com/file/gifts/minioscar/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/minioscar-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 5000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Lol Pop",
       "slug": "lolpop",
       "image": "https://fragment.com/file/gifts/lolpop/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lolpop-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Ion Gem",
       "slug": "iongem",
       "image": "https://fragment.com/file/gifts/iongem/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/iongem-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 5000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Star Notepad",
       "slug": "starnotepad",
       "image": "https://fragment.com/file/gifts/starnotepad/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/starnotepad-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Loot Bag",
       "slug": "lootbag",
       "image": "https://fragment.com/file/gifts/lootbag/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lootbag-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 5000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Love Potion",
       "slug": "lovepotion",
       "image": "https://fragment.com/file/gifts/lovepotion/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lovepotion-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Toy Bear",
       "slug": "toybear",
       "image": "https://fragment.com/file/gifts/toybear/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/toybear-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Diamond Ring",
       "slug": "diamondring",
       "image": "https://fragment.com/file/gifts/diamondring/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/diamondring-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Sakura Flower",
       "slug": "sakuraflower",
       "image": "https://fragment.com/file/gifts/sakuraflower/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/sakuraflower-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Sleigh Bell",
       "slug": "sleighbell",
       "image": "https://fragment.com/file/gifts/sleighbell/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/sleighbell-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Top Hat",
       "slug": "tophat",
       "image": "https://fragment.com/file/gifts/tophat/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/tophat-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Record Player",
       "slug": "recordplayer",
       "image": "https://fragment.com/file/gifts/recordplayer/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/recordplayer-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Winter Wreath",
       "slug": "winterwreath",
       "image": "https://fragment.com/file/gifts/winterwreath/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/winterwreath-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Snow Globe",
       "slug": "snowglobe",
       "image": "https://fragment.com/file/gifts/snowglobe/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/snowglobe-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Electric Skull",
       "slug": "electricskull",
       "image": "https://fragment.com/file/gifts/electricskull/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/electricskull-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Tama Gadget",
       "slug": "tamagadget",
       "image": "https://fragment.com/file/gifts/tamagadget/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/tamagadget-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Candy Cane",
       "slug": "candycane",
       "image": "https://fragment.com/file/gifts/candycane/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/candycane-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Neko Helmet",
       "slug": "nekohelmet",
       "image": "https://fragment.com/file/gifts/nekohelmet/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/nekohelmet-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Jack-in-the-Box",
       "slug": "jackinthebox",
       "image": "https://fragment.com/file/gifts/jackinthebox/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/jackinthebox-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Easter Egg",
       "slug": "easteregg",
       "image": "https://fragment.com/file/gifts/easteregg/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/easteregg-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Bonded Ring",
       "slug": "bondedring",
       "image": "https://fragment.com/file/gifts/bondedring/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/bondedring-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Pet Snake",
       "slug": "petsnake",
       "image": "https://fragment.com/file/gifts/petsnake/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/petsnake-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 750
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Snake Box",
       "slug": "snakebox",
       "image": "https://fragment.com/file/gifts/snakebox/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/snakebox-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Xmas Stocking",
       "slug": "xmasstocking",
       "image": "https://fragment.com/file/gifts/xmasstocking/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/xmasstocking-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 750
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Big Year",
       "slug": "bigyear",
       "image": "https://fragment.com/file/gifts/bigyear/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/bigyear-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Holiday Drink",
       "slug": "holidaydrink",
       "image": "https://fragment.com/file/gifts/holidaydrink/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/holidaydrink-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 750
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Gem Signet",
       "slug": "gemsignet",
       "image": "https://fragment.com/file/gifts/gemsignet/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/gemsignet-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 75
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Light Sword",
       "slug": "lightsword",
       "image": "https://fragment.com/file/gifts/lightsword/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lightsword-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Restless Jar",
       "slug": "restlessjar",
       "image": "https://fragment.com/file/gifts/restlessjar/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/restlessjar-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 100
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Nail Bracelet",
       "slug": "nailbracelet",
       "image": "https://fragment.com/file/gifts/nailbracelet/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/nailbracelet-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Heroic Helmet",
       "slug": "heroichelmet",
       "image": "https://fragment.com/file/gifts/heroichelmet/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/heroichelmet-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 100
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Bow Tie",
       "slug": "bowtie",
       "image": "https://fragment.com/file/gifts/bowtie/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/bowtie-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Heart Locket",
       "slug": "heartlocket",
       "image": "https://fragment.com/file/gifts/heartlocket/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/heartlocket-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 100
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Lush Bouquet",
       "slug": "lushbouquet",
       "image": "https://fragment.com/file/gifts/lushbouquet/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lushbouquet-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Whip Cupcake",
       "slug": "whipcupcake",
       "image": "https://fragment.com/file/gifts/whipcupcake/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/whipcupcake-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Joyful Bundle",
       "slug": "joyfulbundle",
       "image": "https://fragment.com/file/gifts/joyfulbundle/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/joyfulbundle-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Cupid Charm",
       "slug": "cupidcharm",
       "image": "https://fragment.com/file/gifts/cupidcharm/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/cupidcharm-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Valentine Box",
       "slug": "valentinebox",
       "image": "https://fragment.com/file/gifts/valentinebox/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/valentinebox-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Snoop Dogg",
       "slug": "snoopdogg",
       "image": "https://fragment.com/file/gifts/snoopdogg/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/snoopdogg-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Swag Bag",
       "slug": "swagbag",
       "image": "https://fragment.com/file/gifts/swagbag/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/swagbag-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 1500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Snoop Cigar",
       "slug": "snoopcigar",
       "image": "https://fragment.com/file/gifts/snoopcigar/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/snoopcigar-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 150
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Low Rider",
       "slug": "lowrider",
       "image": "https://fragment.com/file/gifts/lowrider/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/lowrider-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Westside Sign",
       "slug": "westsidesign",
       "image": "https://fragment.com/file/gifts/westsidesign/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/westsidesign-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 200
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Stellar Rocket",
       "slug": "stellarrocket",
       "image": "https://fragment.com/file/gifts/stellarrocket/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/stellarrocket-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Jolly Chimp",
       "slug": "jollychimp",
       "image": "https://fragment.com/file/gifts/jollychimp/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/jollychimp-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 200
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Moon Pendant",
       "slug": "moonpendant",
       "image": "https://fragment.com/file/gifts/moonpendant/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/moonpendant-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Ionic Dryer",
       "slug": "ionicdryer",
       "image": "https://fragment.com/file/gifts/ionicdryer/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/ionicdryer-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 200
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Input Key",
       "slug": "inputkey",
       "image": "https://fragment.com/file/gifts/inputkey/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/inputkey-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 2500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Mighty Arm",
       "slug": "mightyarm",
       "image": "https://fragment.com/file/gifts/mightyarm/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/mightyarm-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Artisan Brick",
       "slug": "artisanbrick",
       "image": "https://fragment.com/file/gifts/artisanbrick/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/artisanbrick-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 5000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Clover Pin",
       "slug": "cloverpin",
       "image": "https://fragment.com/file/gifts/cloverpin/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/cloverpin-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Sky Stilettos",
       "slug": "skystilettos",
       "image": "https://fragment.com/file/gifts/skystilettos/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/skystilettos-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 5000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Fresh Socks",
       "slug": "freshsocks",
       "image": "https://fragment.com/file/gifts/freshsocks/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/freshsocks-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Happy Brownie",
       "slug": "happybrownie",
       "image": "https://fragment.com/file/gifts/happybrownie/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/happybrownie-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 5000
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Ice Cream",
       "slug": "icecream",
       "image": "https://fragment.com/file/gifts/icecream/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/icecream-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 250
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Spring Basket",
       "slug": "springbasket",
       "image": "https://fragment.com/file/gifts/springbasket/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/springbasket-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Instant Ramen",
       "slug": "instantramen",
       "image": "https://fragment.com/file/gifts/instantramen/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/instantramen-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Faith Amulet",
       "slug": "faithamulet",
       "image": "https://fragment.com/file/gifts/faithamulet/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/faithamulet-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Mousse Cake",
       "slug": "moussecake",
       "image": "https://fragment.com/file/gifts/moussecake/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/moussecake-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Bling Binky",
       "slug": "blingbinky",
       "image": "https://fragment.com/file/gifts/blingbinky/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/blingbinky-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Money Pot",
       "slug": "moneypot",
       "image": "https://fragment.com/file/gifts/moneypot/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/moneypot-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 350
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Pretty Posy",
       "slug": "prettyposy",
       "image": "https://fragment.com/file/gifts/prettyposy/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/prettyposy-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 25
+      "rarity": "Демо-карточка"
     },
     {
       "name": "Khabib's Papakha",
       "slug": "khabibspapakha",
       "image": "https://fragment.com/file/gifts/khabibspapakha/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/khabibspapakha-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 500
+      "rarity": "Демо-карточка"
     },
     {
       "name": "UFC Strike",
       "slug": "ufcstrike",
       "image": "https://fragment.com/file/gifts/ufcstrike/thumb.webp",
       "fallback": "https://nft.fragment.com/gift/ufcstrike-1.webp",
-      "rarity": "Демо-карточка",
-      "demo_price": 50
+      "rarity": "Демо-карточка"
     }
   ]
 }

@@ -113,6 +113,11 @@ def headers(response):
 
 @app.get("/")
 def index():
+    return send_from_directory(ROOT / "web" / "alternative", "index.html")
+
+
+@app.get("/v13")
+def previous_interface():
     return send_from_directory(ROOT / "web", "index.html")
 
 
@@ -123,7 +128,7 @@ def assets(name):
 
 @app.get("/health")
 def health():
-    return jsonify(ok=True, app="neon-case", version="13.0")
+    return jsonify(ok=True, app="neon-case", version="alternative-test-1")
 
 
 @app.get("/api/catalog")

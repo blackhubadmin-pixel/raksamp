@@ -1,6 +1,7 @@
 """Fixed-list public game status using standard SA-MP information queries."""
 import ipaddress
 import json
+import logging
 import secrets
 import socket
 import struct
@@ -13,6 +14,7 @@ CONFIG = Path(__file__).with_name('servers.json')
 _cache = None
 _cached_at = 0.0
 _lock = Lock()
+log = logging.getLogger('bronline')
 
 
 class PingOnly(Exception):
@@ -33,10 +35,14 @@ def query(ip, port):
         started = time.monotonic()
         try:
             sock.send(ping_packet)
-            if sock.recv(4096) == ping_packet:
+            reply = sock.recv(4096)
+            if reply == ping_packet:
                 latency = round((time.monotonic() - started) * 1000)
-        except OSError:
-            pass
+                log.info('[BRQUERY] %s:%s ping: %s ms', ip, port, latency)
+            else:
+                log.info('[BRQUERY] %s:%s ping: unexpected reply (%s bytes)', ip, port, len(reply))
+        except OSError as exc:
+            log.info('[BRQUERY] %s:%s ping: %s (errno=%s)', ip, port, type(exc).__name__, exc.errno)
         # A missing ping reply does not prevent a normal information query.
         header = prefix + b'i'
         sock.settimeout(3)
@@ -49,11 +55,15 @@ def query(ip, port):
                 if len(data) >= 16 and data[:11] == header:
                     _, count, limit = struct.unpack_from('<BHH', data, 11)
                     if 0 < limit and count <= limit:
+                        log.info('[BRQUERY] %s:%s info: %s/%s', ip, port, count, limit)
                         return count, limit
+                    log.warning('[BRQUERY] %s:%s info: invalid counts (%s/%s)', ip, port, count, limit)
                     raise ValueError('Invalid player count')
+                log.info('[BRQUERY] %s:%s info: ignored reply (%s bytes; matching header=%s)', ip, port, len(data), data[:11] == header)
                 if time.monotonic() >= deadline:
                     raise TimeoutError('No valid information reply')
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            log.info('[BRQUERY] %s:%s info: %s (errno=%s)', ip, port, type(exc).__name__, getattr(exc, 'errno', None))
             if latency is not None:
                 raise PingOnly(latency) from None
             raise

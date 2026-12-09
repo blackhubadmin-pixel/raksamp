@@ -123,7 +123,7 @@ def assets(name):
 
 @app.get("/health")
 def health():
-    return jsonify(ok=True, app="neon-case", version="12.0")
+    return jsonify(ok=True, app="neon-case", version="13.0")
 
 
 @app.get("/api/catalog")

@@ -303,3 +303,44 @@ body[data-screen="detail"] #detail{flex:1;display:flex;flex-direction:column;min
 .catalog-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
 .ref-card{background:#ffffff1a;border-radius:24px}.ref-stats{gap:16px}.ref-stats>div{padding:16px;text-align:left}
 body[data-screen="profile"] .strip,body[data-screen="catalogPage"] .strip{display:none}
+
+/* v11 case screens: dimensions from screens 004 and 017; independent demo */
+.case-sheet{width:calc(100% - 8px);max-width:572px;margin:auto auto 4px;max-height:min(calc(100dvh - 60px),86dvh);height:86dvh;border-radius:24px 24px 20px 20px;background:radial-gradient(182% 85%,#2d3036,#0c0d0e 100%);overflow:hidden}
+.case-sheet .sheet-inner{height:100%;max-height:none;padding:0;gap:0}
+.case-sheet .sheet-inner header{height:60px;min-height:60px;padding:16px;position:relative;display:grid;grid-template-columns:48px 1fr 48px;align-items:center}
+.case-sheet .sheet-inner header h2{font-size:24px;font-weight:700;line-height:28px;white-space:nowrap;margin:0}
+.case-sheet .sheet-inner header button{width:48px;height:48px;line-height:48px;border-radius:50%;font-weight:400;padding:0}
+.case-sheet #sheetBody{padding:0 16px 8px;flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+.case-sheet #sheetBody::-webkit-scrollbar{display:none}
+.case-sheet .grid{gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.case-sheet .case,.case-sheet .case[data-tag="Onyx"],.case-sheet .case[data-tag="Black"]{background:rgba(255,255,255,.1);box-shadow:none;border:0;border-radius:24px;padding:10px 16px 16px;min-height:176px;height:176px;display:block;position:relative;text-align:left;overflow:hidden}
+.case-sheet .case .art{height:120px;width:100%;margin:0;display:grid;place-items:center}
+.case-sheet .case .art>img:first-child{width:min(120px,100%);height:120px;max-height:120px;object-fit:contain;filter:none}
+.case-sheet .case .badges{position:absolute;top:107px;left:8px;right:8px;margin:0;gap:4px;min-height:0;justify-content:center;align-items:center;pointer-events:none}
+.case-sheet .badge{font-size:12px;padding:4px 8px;line-height:14px;border-radius:16px}
+.case-sheet .case .meta{height:22px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:4px;text-align:left;margin:8px 0 0;width:100%;font-size:16px;font-weight:600;line-height:22px}
+.case-sheet .case .meta .case-title{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.case-sheet .case .meta .price{white-space:nowrap;flex-shrink:0;font-size:14px;color:#ffc235;font-weight:600}
+body[data-screen="detail"]{background:radial-gradient(163% 82% at 50% 50%,#225cd5,#050e20 100%);background-attachment:fixed}
+body[data-screen="detail"] main{padding:16px 16px calc(16px + env(safe-area-inset-bottom));height:auto;min-height:100dvh;display:flex;flex-direction:column;max-width:580px}
+body[data-screen="detail"] main>.strip{margin-bottom:0!important;flex:none}
+body[data-screen="detail"] #detail{flex:1 0 auto;min-height:0;display:grid;grid-template-rows:auto minmax(271px,1fr) auto;align-content:stretch;position:relative}
+body[data-screen="detail"] .case-caption{min-height:24px;margin:8px 0 0;color:#ffffffbb;font-size:12px;gap:8px}
+.case-caption h2{font-size:14px;line-height:20px;font-weight:600}.case-caption .link{font-size:12px}.demo-label{font-size:10px;opacity:.8}
+#detail .roulette{min-height:271px;height:271px;align-self:center;gap:16px;justify-content:center;margin:0 -16px;background:none;border:0;border-radius:0}
+#detail .reel-window #reel .reel-item img{width:119px;height:119px;object-fit:contain;position:absolute;top:0;left:10.5px}
+#detail .reel-item{height:140px;width:140px;flex-basis:140px;overflow:visible}
+#detail .reel-price{top:100px;bottom:auto;height:40px;border-radius:24px;background:rgba(255,255,255,.1);font-size:16px;gap:8px}
+#detail .roulette .pointer{color:#ffffff88}
+.case-actions{margin-top:0;padding:0;align-self:end}
+.case-actions .case-tools{margin:0 0 16px;gap:12px}
+.case-actions .case-tools .secondary{height:40px;border-radius:16px;background:rgba(255,255,255,.2);padding:0 8px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}
+.case-tools .secondary svg{width:24px;height:24px;flex:none}
+.case-actions .primary{height:56px;border-radius:20px;font-size:18px;font-weight:600;background:#296dff}
+.case-actions #result:not(:empty){font-size:12px;margin:0 0 8px}
+.prize-sheet{width:calc(100% - 8px);max-width:572px;margin:auto auto 4px;border-radius:24px 24px 20px 20px;background:radial-gradient(182% 85%,#2d3036,#0c0d0e 100%);max-height:86dvh;height:auto}
+.prize-sheet .sheet-inner{padding:0;max-height:86dvh;min-height:0}.prize-sheet .sheet-inner header{height:60px;min-height:60px;padding:16px}.prize-sheet .sheet-inner header h2{font-size:24px;line-height:28px}
+.prize-sheet #sheetBody{padding:0 16px 8px;min-height:0;overflow:auto;scrollbar-width:none}
+.prize-sheet .prize-grid{margin:0 12px;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.prize-sheet #sheetFooter{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}.prize-sheet #sheetFooter .primary{border-radius:20px;height:56px}
+@media(max-width:350px){.case-sheet .case{padding-inline:10px}.case-sheet .case .meta{font-size:14px}.case-sheet .case .meta .price{font-size:12px}.case-actions .case-tools .secondary{font-size:12px;gap:4px}}

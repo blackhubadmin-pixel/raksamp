@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 from bs4 import BeautifulSoup
+from bronline import online_report
 
 SOURCE = 'https://www.gs4u.net/ru/all/name-BLACK%20RUSSIA/page-1'
 CHANNEL = os.getenv('CHANNEL_ID', '').strip()
@@ -125,7 +126,7 @@ class Telegram:
     def send(self, chat, message, keyboard=False):
         params = dict(chat_id=chat, text=message, link_preview_options={'is_disabled': True})
         if keyboard:
-            params['reply_markup'] = {'keyboard': [[{'text':'📊 Онлайн'}],[{'text':'🔔 Подписаться'}, {'text':'🔕 Отписаться'}]], 'resize_keyboard':True}
+            params['reply_markup'] = {'keyboard': [[{'text':'📊 Онлайн'}, {'text':'🎮 BR Online'}],[{'text':'🔔 Подписаться'}, {'text':'🔕 Отписаться'}]], 'resize_keyboard':True}
         return self.call('sendMessage', **params)
 
 
@@ -156,7 +157,9 @@ def handle(tg, db, update):
     text = msg.get('text', '').strip()
     command = text.split()[0].split('@')[0] if text.startswith('/') else text
     if command in ('/start','/help'):
-        tg.send(cid, '💊 Добро пожаловать в мониторинг @dyrkatesta!\n\n📊 Онлайн — список серверов и игроков.\n🔔 Подписаться — уведомления об изменениях.\n🔕 Отписаться — отключить уведомления.\n\nДанные из GS4U; нулевой онлайн не означает, что сервер закрыт.', True)
+        tg.send(cid, '💊 Добро пожаловать в мониторинг @dyrkatesta!\n\n📊 Онлайн — список серверов GS4U.\n🎮 BR Online (/bronline) — прямой Query заданного списка.\n🔔 Подписаться — уведомления об изменениях.\n🔕 Отписаться — отключить уведомления.\n\nДанные из GS4U; нулевой онлайн не означает, что сервер закрыт.', True)
+    elif command in ('/bronline', '🎮 BR Online'):
+        tg.send(cid, online_report(), True)
     elif command in ('/online', '📊 Онлайн'):
         tg.send(cid, report(db), True)
     elif command in ('/subscribe','🔔 Подписаться'):
@@ -180,7 +183,7 @@ def main():
     db = open_db(path)
     tg = Telegram(token)
     tg.call('deleteWebhook', drop_pending_updates=False)
-    tg.call('setMyCommands', commands=[{'command':'start','description':'Меню'}, {'command':'online','description':'Онлайн тестовых серверов'}, {'command':'subscribe','description':'Включить уведомления'}, {'command':'stop','description':'Отключить уведомления'}])
+    tg.call('setMyCommands', commands=[{'command':'start','description':'Меню'}, {'command':'online','description':'Онлайн GS4U'}, {'command':'bronline','description':'Прямая проверка списка серверов'}, {'command':'subscribe','description':'Включить уведомления'}, {'command':'stop','description':'Отключить уведомления'}])
     log.info('Бот запущен, интервал %d сек.', INTERVAL)
     offset = int(get_meta(db, 'offset', '0'))
     next_check = 0

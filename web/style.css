@@ -344,3 +344,40 @@ body[data-screen="detail"] .case-caption{min-height:24px;margin:8px 0 0;color:#f
 .prize-sheet .prize-grid{margin:0 12px;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .prize-sheet #sheetFooter{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}.prize-sheet #sheetFooter .primary{border-radius:20px;height:56px}
 @media(max-width:350px){.case-sheet .case{padding-inline:10px}.case-sheet .case .meta{font-size:14px}.case-sheet .case .meta .price{font-size:12px}.case-actions .case-tools .secondary{font-size:12px;gap:4px}}
+
+/* v12: corrections from exact archive nodes 004, 017, 042, 043.
+   Earlier global !important bottom padding must not apply to full-screen cases. */
+body[data-screen="detail"] main{padding-bottom:calc(8px + env(safe-area-inset-bottom))!important;padding-top:8px!important;min-height:100dvh;max-width:580px}
+body[data-screen="detail"] #detail{flex:1 0 auto;display:grid;grid-template-rows:24px minmax(271px,1fr) 112px}
+body[data-screen="detail"] .case-caption{height:24px;min-height:24px;margin:0;align-items:center}
+body[data-screen="detail"] .case-actions{width:100%;align-self:end}
+body[data-screen="detail"] .case-actions:has(#result:not(:empty)){grid-row:3;align-self:end}
+body[data-screen="detail"] .case-actions .case-tools{margin-bottom:16px}
+body[data-screen="detail"] #detail .roulette{height:271.02px;min-height:271.02px}
+body[data-screen="detail"] #detail .reel-window{height:143.02px}
+body[data-screen="detail"] .home-header,body[data-screen="profile"] .home-header{gap:16px!important;margin-bottom:16px!important}
+body[data-screen="detail"] .home-header #bonus,body[data-screen="profile"] .home-header #bonus,body[data-screen="profile"] .catalog-shortcut{display:none}
+.demo-tickets{height:42px;padding:0 20px;gap:4px;display:flex;align-items:center;background:rgba(255,255,255,.1);border-radius:24px;font-size:16px;font-weight:600;white-space:nowrap}
+.demo-tickets span{color:#a7b7ef;font-size:20px}.demo-tickets small{font-size:10px;color:#ffffff80}
+body[data-screen="detail"] .home-header .wallet,body[data-screen="profile"] .home-header .wallet{height:42px;gap:4px}
+#profile{padding-top:8px}.ref-card{min-height:308px;display:flex;flex-direction:column;justify-content:space-between;padding:16px;margin:0 0 32px;background:rgba(255,255,255,.1);border-radius:24px}
+.ref-card h2{font-size:22px;line-height:27.02px;font-weight:700;margin:0}.ref-chip{padding:0 8px;background:#296eff;border-radius:8px}
+.ref-card .ref-description{font-size:16px;font-weight:600;line-height:19.8px;margin:8px 0 16px}
+.ref-stats{gap:16px;margin:0 0 16px}.ref-stats>div{height:59.73px;padding:8px 16px;border-radius:24px;background:rgba(255,255,255,.1)}
+.ref-stats strong{font-size:24px;line-height:29.16px;font-weight:600}.ref-stats small{font-size:12px;line-height:14.58px;font-weight:500;white-space:nowrap}
+.ref-buttons{display:grid;grid-template-columns:1fr 56px;gap:16px}
+.ref-buttons .primary,.ref-buttons .secondary{height:56px;border-radius:20px;margin:0;font-size:18px;font-weight:600;padding:0}
+.ref-buttons .primary{background:#296dff}.ref-buttons .secondary{background:rgba(255,255,255,.2)}.ref-buttons button:disabled{opacity:.65}
+.collection-heading{margin:0 0 16px;justify-content:center;position:relative;min-height:29.16px}.collection-heading h2{font-size:24px;line-height:29.16px;font-weight:700}.collection-heading span{position:absolute;right:0;font-size:10px;display:none}
+#profile #items{margin:0;gap:16px}
+.collection-empty{min-height:131.56px;background:rgba(255,255,255,.1);border-radius:24px;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.collection-empty p{font-size:16px;line-height:19.56px;font-weight:500}
+.collection-empty .secondary{height:40px;margin:0;width:auto;min-width:0;padding:0 16px;border-radius:16px;background:rgba(255,255,255,.2);font-size:14px;font-weight:600}
+.collection-empty.has-items{min-height:0;background:none;margin-top:16px;padding:0}.collection-empty.has-items p{display:none}
+#profile .profile-identity{margin:24px 0 0;padding:0 16px;opacity:.7}.profile-disclaimer{margin-bottom:8px}
+.case-sheet .case .meta{gap:10px;font-size:18px;line-height:22.04px}.case-sheet .case .meta .price{font-size:16px}
+.case-sheet .case .badges{top:107.42px}.case-sheet .case[data-tag="Onyx"] .badge:not(.new){background:radial-gradient(circle,#4d5254,#313638)}
+.gift-grid .gift .gift-price{font-size:14px;font-weight:600;height:32px;line-height:17.07px;padding:0 8px;border-radius:24px}
+.reel-price{font-size:16px;line-height:19.56px}
+.game-nav{border-top:none}
+@media(max-width:350px){.case-sheet .case .meta{font-size:15px;gap:4px}.case-sheet .case .meta .price{font-size:13px}.ref-stats>div{padding-inline:10px}}

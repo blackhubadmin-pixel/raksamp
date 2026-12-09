@@ -27,7 +27,10 @@ GIFT_MAP = {g["slug"]: g for g in GIFTS}
 def demo_pool(case):
     return [GIFT_MAP[slug] for slug in case["preview_slugs"]]
 
+from menu_assets import register_menu_assets
+
 app = Flask(__name__, static_folder=None)
+register_menu_assets(app)
 app.config["MAX_CONTENT_LENGTH"] = 8192
 log = logging.getLogger("neon-case")
 
@@ -120,7 +123,7 @@ def assets(name):
 
 @app.get("/health")
 def health():
-    return jsonify(ok=True, app="neon-case", version="3.0")
+    return jsonify(ok=True, app="neon-case", version="6.0")
 
 
 @app.get("/api/catalog")
@@ -235,7 +238,7 @@ def main():
     if url.scheme != "https" or not url.hostname:
         raise SystemExit("Укажи публичный HTTPS WEBAPP_URL.")
     init_db()
-    log.info("NEON CASE v3.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
+    log.info("NEON CASE v6.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
     Thread(target=bot_loop,daemon=True).start()
     serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)
 

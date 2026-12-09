@@ -54,20 +54,21 @@ def query(ip, port):
         header = prefix + b'i'
         sock.settimeout(3)
         try:
-            sock.connect((str(address), port))
-            sock.send(header)
+            sock.sendto(header, (str(address), port))
             deadline = time.monotonic() + 3
             while True:
                 sock.settimeout(max(0.001, deadline - time.monotonic()))
-                data = sock.recv(4096)
-                if len(data) >= 16 and data[:11] == header:
+                data, sender = sock.recvfrom(65535)
+                if sender[0] == str(address) and len(data) >= 16 and data[:11] == header:
+                    if sender[1] != port:
+                        log.info('[BRQUERY] %s:%s info: reply from UDP port %s', ip, port, sender[1])
                     _, count, limit = struct.unpack_from('<BHH', data, 11)
                     if 0 < limit and count <= limit:
                         log.info('[BRQUERY] %s:%s info: %s/%s', ip, port, count, limit)
                         return count, limit
                     log.warning('[BRQUERY] %s:%s info: invalid counts (%s/%s)', ip, port, count, limit)
                     raise ValueError('Invalid player count')
-                log.info('[BRQUERY] %s:%s info: ignored reply (%s bytes; matching header=%s)', ip, port, len(data), data[:11] == header)
+                log.info('[BRQUERY] %s:%s info: ignored reply (%s bytes; matching header=%s; matching IP=%s)', ip, port, len(data), data[:11] == header, sender[0] == str(address))
                 if time.monotonic() >= deadline:
                     raise TimeoutError('No valid information reply')
         except (OSError, ValueError) as exc:

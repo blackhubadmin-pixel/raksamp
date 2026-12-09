@@ -14,5 +14,9 @@ class BRTests(unittest.TestCase):
             self.assertEqual(check({'name':'test','ip':'192.0.2.1','port':None}), ('⚪ test — порт не указан', None))
             query.assert_not_called()
     def test_total(self):
-        self.assertIn('Общий онлайн ответивших: 10', build_report([('green',10),('red',None)]))
+        self.assertIn('Общий онлайн: 10', build_report([('green',10),('red',None)]))
         self.assertIn('Общий онлайн: нет данных', build_report([('red',None)]))
+
+    def test_total_over_1000(self):
+        result = build_report([('🟢 A — 1200/1500', 1200), ('🟢 B — 500/1500', 500), ('🔴 C — нет ответа', None)])
+        self.assertEqual(result, 'Online:\n\n🟢 A — 1200/1500\n🟢 B — 500/1500\n🔴 C — нет ответа\n\nОбщий онлайн: 1700\n\n\ntg: @dyrkatesta')

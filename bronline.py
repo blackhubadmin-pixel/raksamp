@@ -73,14 +73,11 @@ def check(server):
 
 
 def build_report(results):
-    lines = ['💊 ДУРКА ТЕСТА | BR ONLINE', '']
+    lines = ['Online:', '']
     lines += [line for line, _ in results]
     answered = [count for _, count in results if count is not None]
-    lines += ['', f'👥 Общий онлайн ответивших: {sum(answered)}' if answered else '👥 Общий онлайн: нет данных',
-              f'Онлайн получен: {len(answered)}/{len(results)}',
-              '🟡 Пинг есть, онлайн недоступен.',
-              '🔴 Нет ответа на Query, не обязательно выключен.',
-              'Источник: SA-MP Query · @dyrkatesta']
+    total = str(sum(answered)) if answered else 'нет данных'
+    lines += ['', f'Общий онлайн: {total}', '', '', 'tg: @dyrkatesta']
     return '\n'.join(lines)
 
 
@@ -88,7 +85,7 @@ def online_report():
     global _cache, _cached_at
     with _lock:
         if _cache is not None and time.monotonic() - _cached_at < 30:
-            return _cache + '\n(результат последней проверки, до 30 секунд)'
+            return _cache
         servers = json.loads(CONFIG.read_text(encoding='utf-8'))
         with ThreadPoolExecutor(max_workers=4) as pool:
             result = list(pool.map(check, servers))

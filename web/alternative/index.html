@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Gift Cases — демо</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#2b2d31;--bg2:#1f2124;--card:rgba(255,255,255,.1);--blue:#296eff;--txt:#ecedee;--mut:#8d8e8f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg2);color:var(--txt);font-family:Montserrat,system-ui,sans-serif;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.view{flex:1;overflow-y:auto;padding:12px 14px 16px;display:none}
+.view.on{display:block}
+.pills{display:flex;gap:10px;justify-content:center;margin-bottom:12px}
+.pill{background:var(--card);border-radius:20px;padding:8px 10px 8px 14px;display:flex;align-items:center;gap:8px;font-weight:700}
+.pill b{width:26px;height:26px;border-radius:50%;background:var(--blue);display:grid;place-items:center;font-size:18px;cursor:pointer}
+.live{display:flex;gap:14px;align-items:center;background:var(--card);border-radius:22px;padding:10px 16px;overflow:hidden;font-size:30px;margin-bottom:14px;white-space:nowrap}
+.live strong{font-size:26px;font-weight:800;margin-right:4px}
+.big{border-radius:20px;padding:16px;margin-bottom:10px;display:flex;align-items:center;gap:14px;cursor:pointer}
+.big i{font-size:34px;font-style:normal}.big h3{margin:0;font-size:17px}.big small{color:#ffffffb0;font-weight:600}
+.free{background:linear-gradient(135deg,#3b3f47,#2f3238)}.cases{background:var(--blue)}.up{background:linear-gradient(135deg,#7b3cf0,#5b2bd0)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.game{border-radius:20px;padding:14px;height:96px;font-weight:800;font-size:18px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}
+.game span{font-size:34px;align-self:flex-end}
+.cc{background:var(--card);border-radius:20px;padding:12px;text-align:center;cursor:pointer}
+.cc .em{font-size:54px}.cc p{margin:4px 0 8px;font-weight:700}
+.price{display:inline-flex;gap:6px;background:var(--card);border-radius:16px;padding:6px 12px;font-weight:700}
+h2{margin:6px 0 14px;font-size:20px}
+.nav{display:flex;background:#16181a;padding:8px 4px calc(8px + env(safe-area-inset-bottom))}
+.nav div{flex:1;text-align:center;font-size:11px;color:var(--mut);font-weight:600;cursor:pointer}
+.nav div.on{color:var(--blue)}.nav em{display:block;font-style:normal;font-size:22px}
+#case{position:fixed;inset:0;background:linear-gradient(#2d2f33,#4b4f54 50%,#2d2f33);display:none;flex-direction:column;padding-top:env(safe-area-inset-top);z-index:5}
+#case.on{display:flex}
+.top{display:flex;justify-content:space-between;align-items:center;padding:10px 14px}
+.back{background:#1c1d20;border-radius:20px;padding:10px 16px;font-weight:700;cursor:pointer}
+.stage{flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px;overflow:hidden;position:relative}
+.chev{text-align:center;font-size:30px;color:#fff9;line-height:1}
+.win{overflow:hidden;position:relative}
+.track{display:flex;transition:transform 5.2s cubic-bezier(.12,.7,.1,1);will-change:transform}
+.it{flex:0 0 150px;text-align:center;padding:0 6px}
+.it .em{font-size:84px;height:110px;display:grid;place-items:center}
+.it .price{margin-top:6px}
+.it.w{filter:drop-shadow(0 0 14px gold)}
+.btns{display:flex;gap:12px;padding:0 14px}
+.btns div{flex:1;background:var(--card);border-radius:20px;padding:16px;text-align:center;font-weight:700;cursor:pointer}
+.spin{margin:12px 14px calc(14px + env(safe-area-inset-bottom));background:var(--blue);border-radius:22px;padding:20px;text-align:center;font-weight:800;font-size:22px;cursor:pointer}
+.spin.dis{opacity:.5;pointer-events:none}
+.modal{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;z-index:9}
+.modal.on{display:flex}
+.sheet{background:#26282c;border-radius:24px 24px 0 0;padding:18px;width:100%;max-height:75%;overflow:auto}
+.sheet .grid{grid-template-columns:repeat(3,1fr)}.sheet .cc{padding:8px}.sheet .cc .em{font-size:40px}
+.stub{color:var(--mut);text-align:center;margin-top:80px;font-weight:600}
+</style></head><body>
+<div id="app"><div style="text-align:center;font-size:11px;color:#ffffffa0;padding:3px 8px;flex:none">Gift Cases · демо, без денежных операций</div>
+ <div class="view on" id="v-games">
+  <div class="pills"><div class="pill">⭐ <span class="bal">0</span><b onclick="topup()">+</b></div><div class="pill">🎟 <span id="tk">2</span><b>+</b></div></div>
+  <div class="live"><strong>LIVE</strong><span id="live"></span></div>
+  <div class="big free"><i>🎁</i><div><h3>Бесплатно</h3><small>2 кейса</small></div></div>
+  <div class="big cases" onclick="openList()"><i>⭐</i><div><h3>Кейсы</h3><small id="cn"></small></div></div>
+  <div class="big up"><i>🐸</i><div><h3>Апгрейд</h3><small>Скоро</small></div></div>
+  <div class="grid">
+   <div class="game" style="background:linear-gradient(135deg,#ff6b6b,#c0392b)">Plane<span>✈️</span></div>
+   <div class="game" style="background:linear-gradient(135deg,#3b5bdb,#1c2e8a)">Краш<span>🚀</span></div>
+   <div class="game" style="background:#d62839">Мины<span>💣</span></div>
+   <div class="game" style="background:#18b8c9">Plinko<span>🎱</span></div>
+  </div>
+ </div>
+ <div class="view" id="v-list"><h2>Кейсы</h2><div class="grid" id="lst"></div></div>
+ <div class="view" id="v-prize"><h2>Инвентарь</h2><div class="grid" id="inv"></div></div>
+ <div class="view" id="v-stub"><div class="stub">Раздел в разработке</div></div>
+ <div class="nav" id="nav"></div>
+</div>
+
+<div id="case">
+ <div class="top"><div class="back" onclick="closeCase()">← Назад</div><b id="ct"></b><span style="width:80px"></span></div>
+ <div class="pills"><div class="pill">⭐ <span class="bal">0</span><b onclick="topup()">+</b></div></div>
+ <div class="stage"><div class="chev">⌄</div><div class="win"><div class="track" id="trk"></div></div><div class="chev">⌃</div></div>
+ <div class="btns"><div onclick="alert('Настройки: быстрая прокрутка, звук')">⚙️ Настройки</div><div onclick="showPrizes()">🎁 Призы</div></div>
+ <div class="spin" id="sp" onclick="spin()"></div>
+</div>
+<div class="modal" id="md" onclick="this.classList.remove('on')"><div class="sheet" onclick="event.stopPropagation()"><h2 id="mt"></h2><div class="grid" id="mg"></div></div></div>
+
+<script src="/assets/alternative/data.js?v=1"></script>
+<script>
+const tg=window.Telegram&&Telegram.WebApp; if(tg){tg.ready();tg.expand();}
+let S={bal:1000,inv:[]},cur=null,busy=false;
+try{Object.assign(S,JSON.parse(localStorage.getItem('gc_alternative_test')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('gc_alternative_test',JSON.stringify(S))}catch(e){}};
+const f=n=>n.toLocaleString('ru-RU');
+const $=id=>document.getElementById(id);
+const bals=()=>document.querySelectorAll('.bal').forEach(x=>x.textContent=f(S.bal));
+const em=g=>g.img?`<img src="${g.img}" style="width:1em;height:1em" onerror="this.outerHTML='${g.e}'">`:g.e;
+const card=g=>`<div class="cc"><div class="em">${em(g)}</div><span class="price">⭐ ${f(g.p)}</span></div>`;
+$('live').textContent=GIFTS.slice(0,12).map(g=>g.e).join('   ');
+$('cn').textContent=CASES.length+' кейсов';
+$('lst').innerHTML=CASES.map((c,i)=>`<div class="cc" onclick="openCase(${i})"><div class="em">${c.e}</div><p>${c.n}</p><span class="price">⭐ ${f(c.c)}</span></div>`).join('');
+const tabs=[['games','🎮','Игры'],['stub','🏆','Конкурсы'],['stub','📋','Задания'],['stub','🥇','Турнир'],['prize','👤','Профиль']];
+$('nav').innerHTML=tabs.map((t,i)=>`<div data-i="${i}" onclick="tab(${i})"><em>${t[1]}</em>${t[2]}</div>`).join('');
+function tab(i){document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-'+tabs[i][0]).classList.add('on');
+ document.querySelectorAll('.nav div').forEach((d,j)=>d.classList.toggle('on',i==j));if(tabs[i][0]=='prize')renderInv();}
+function openList(){document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));$('v-list').classList.add('on')}
+function renderInv(){$('inv').innerHTML=S.inv.length?S.inv.map(i=>card(GIFTS[i])).join(''):'<div class="stub" style="grid-column:1/3">Пока пусто</div>'}
+function topup(){alert("Пополнение отключено. Только демонстрационные очки.")} // демо-пополнение, без реальных платежей
+function pick(){const P=cur.pool;let t=P.reduce((a,x)=>a+x.w,0),r=Math.random()*t;for(const x of P){if((r-=x.w)<0)return x.i}return P[0].i}
+function fill(win){const a=[];for(let i=0;i<40;i++)a.push(i==32?win:cur.pool[Math.floor(Math.random()*cur.pool.length)].i);
+ $('trk').innerHTML=a.map((x,i)=>`<div class="it" id="i${i}"><div class="em">${em(GIFTS[x])}</div><span class="price">⭐ ${f(GIFTS[x].p)}</span></div>`).join('');}
+function reset(){const t=$('trk');t.style.transition='none';t.style.transform=`translateX(${innerWidth/2-75}px)`;fill(cur.pool[0].i);t.offsetWidth;t.style.transition=''}
+function openCase(i){cur=CASES[i];cur.pool=cur.pool||buildPool(cur);$('ct').textContent=cur.n;$('sp').innerHTML='Демо · Крутить за ⭐ '+f(cur.c);$('case').classList.add('on');reset();bals()}
+function closeCase(){if(!busy)$('case').classList.remove('on')}
+function spin(){if(busy)return;if(S.bal<cur.c){topup();return}
+ busy=true;$('sp').classList.add('dis');S.bal-=cur.c;bals();const w=pick();fill(w);const t=$('trk');
+ t.style.transition='none';t.style.transform=`translateX(${innerWidth/2-75}px)`;t.offsetWidth;t.style.transition='';
+ const off=32*150+Math.random()*100-50;t.style.transform=`translateX(${innerWidth/2-75-off}px)`;
+ setTimeout(()=>{$('i32').classList.add('w');S.inv.push(w);save();
+  if(tg&&tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');
+  $('mt').textContent='Выпало: '+GIFTS[w].n;$('mg').innerHTML=card(GIFTS[w]);$('md').classList.add('on');busy=false;$('sp').classList.remove('dis')},5400)}
+function showPrizes(){$('mt').textContent='Возможные призы';$('mg').innerHTML=cur.pool.map(x=>GIFTS[x.i]).sort((a,b)=>b.p-a.p).map(card).join('');$('md').classList.add('on')}
+tab(0);bals();
+</script></body></html>

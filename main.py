@@ -120,7 +120,7 @@ def assets(name):
 
 @app.get("/health")
 def health():
-    return jsonify(ok=True, app="neon-case", version="2.0")
+    return jsonify(ok=True, app="neon-case", version="3.0")
 
 
 @app.get("/api/catalog")
@@ -235,7 +235,7 @@ def main():
     if url.scheme != "https" or not url.hostname:
         raise SystemExit("Укажи публичный HTTPS WEBAPP_URL.")
     init_db()
-    log.info("NEON CASE v2.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
+    log.info("NEON CASE v3.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
     Thread(target=bot_loop,daemon=True).start()
     serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)
 

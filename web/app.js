@@ -1,12 +1,12 @@
 'use strict';
 const $=id=>document.getElementById(id),tg=window.Telegram?.WebApp;
-if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#18191c');tg.setBackgroundColor('#18191c');}catch(_){}}
+if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#0c0d0e');tg.setBackgroundColor('#0c0d0e');}catch(_){}}
 let cases=[],gifts=[],map={},state=null,selected=null,busy=false,pending=null;
 const fmt=new Intl.NumberFormat('ru-RU'),make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 async function api(path,body){const opt={headers:{'X-Telegram-Init-Data':tg?.initData||''},cache:'no-store'};if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body);}const r=await fetch('/api/'+path,opt);const d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сервера');return d;}
-function img(g,cls=''){const e=make('img',cls);e.alt=g?.name||'Изображение недоступно';e.loading='lazy';e.referrerPolicy='no-referrer';if(g?.image){e.src=g.image;e.onerror=()=>{if(g.fallback&&e.src!==g.fallback){e.src=g.fallback;}else{e.onerror=null;e.removeAttribute('src');e.classList.add('missing');}};}else{e.classList.add('missing');}return e;}
+function img(g,cls=''){const e=make('img',cls);e.alt=g?.name||'Изображение недоступно';e.loading='lazy';e.referrerPolicy='no-referrer';if(g?.image){e.src=g.image;e.onerror=()=>{if(g.fallback&&e.src!==g.fallback){e.src=g.fallback;}else{e.onerror=null;e.removeAttribute('src');e.classList.add('missing');e.alt=g?.name||'Нет изображения';}};}else{e.classList.add('missing');}return e;}
 function art(c){const el=make('div','art');const gs=c.preview_slugs.map(s=>map[s]);el.append(img(gs[0]));if(gs[1])el.append(img(gs[1],'side left'));if(gs[2])el.append(img(gs[2],'side'));return el;}
-function card(c){const el=make('button','case'),badges=make('div','badges'),m=make('div','meta');if(c.new_badge)badges.append(make('span','badge new','Новый'));if(c.tag)badges.append(make('span','badge',c.tag));m.append(make('span','',c.name),make('span','price','◇ '+fmt.format(c.price)));el.append(art(c),badges,m);el.onclick=()=>showCase(c);return el;}
+function card(c){const el=make('button','case'),badges=make('div','badges'),m=make('div','meta');el.dataset.tag=c.tag||'Standard';if(c.new_badge)badges.append(make('span','badge new','Новый'));if(c.tag)badges.append(make('span','badge',c.tag));m.append(make('span','',c.name),make('span','price','◇ '+fmt.format(c.price)));el.append(art(c),badges,m);el.onclick=()=>showCase(c);return el;}
 function giftCard(g){const el=make('article','gift');if(g.image)el.append(img(g));else el.append(make('p','',g.icon||'◇'));el.append(make('p','',g.name),make('small','','Демо'));return el;}
 function showSheet(title){$('sheetTitle').textContent=title;$('sheetBody').replaceChildren();if(!$('sheet').open)$('sheet').showModal();return $('sheetBody');}
 function caseList(){const body=showSheet('Кейсы'),grid=make('div','grid');for(const c of cases)grid.append(card(c));body.append(grid);}

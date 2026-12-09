@@ -381,3 +381,39 @@ body[data-screen="detail"] .home-header .wallet,body[data-screen="profile"] .hom
 .reel-price{font-size:16px;line-height:19.56px}
 .game-nav{border-top:none}
 @media(max-width:350px){.case-sheet .case .meta{font-size:15px;gap:4px}.case-sheet .case .meta .price{font-size:13px}.ref-stats>div{padding-inline:10px}}
+
+/* v13 case-only layout. Reference: all_layouts_v2/screens/screen_004.json,
+   Panel--content (space-between), screenshot 36791.jpg (neutral gradient).
+   No real payments or original branding. */
+body[data-screen="detail"]{background:radial-gradient(ellipse 163% 82% at 50% 50%,#53595c 0%,#34383b 100%);background-attachment:fixed}
+body[data-screen="detail"] main{height:max(100dvh,521.02px);min-height:0;max-width:580px;padding:8px 16px calc(8px + env(safe-area-inset-bottom))!important;display:flex;flex-direction:column;box-sizing:border-box}
+body[data-screen="detail"] .home-header{height:42px;min-height:42px;margin:0 0 16px!important;flex:0 0 42px;gap:16px!important;align-items:center}
+body[data-screen="detail"] .home-header .wallet,body[data-screen="detail"] .home-header .demo-tickets{height:42px;padding:0 20px;gap:4px;background:rgba(255,255,255,.1);border-radius:24px;min-width:0;font-size:15px;line-height:normal;font-weight:600;white-space:nowrap;display:flex;align-items:center;justify-content:center}
+body[data-screen="detail"] .home-header .wallet b,body[data-screen="detail"] .home-header .demo-tickets strong{font-size:15px;font-weight:600}
+body[data-screen="detail"] .demo-tickets small{display:none}
+.ticket-art{width:20px;height:20px;object-fit:contain;display:block}
+body[data-screen="detail"] .home-header .case-plus{display:flex;align-items:center;justify-content:center;width:22px;height:22px;flex:0 0 22px;margin:0 0 0 8px;padding:0;border-radius:50%;background:#296eff;color:white;font-size:20px;font-weight:400;line-height:1}
+body[data-screen="detail"] .home-header #bonus,body[data-screen="detail"] .catalog-shortcut{display:none}
+body[data-screen="detail"] main>.strip{height:64px;min-height:64px;flex:0 0 64px;margin:0 -16px 0 0!important;padding:12px 0 12px 16px;background:rgba(255,255,255,.1);border-radius:24px 0 0 24px;gap:22px;align-items:center}
+body[data-screen="detail"] .strip b{font-size:24px;font-weight:700;line-height:normal}
+body[data-screen="detail"] .strip>div{height:40px;gap:12px;align-items:center}
+body[data-screen="detail"] .strip img{width:40px;height:40px;flex-shrink:0;object-fit:contain}
+body[data-screen="detail"] #detail{flex:1 0 383.02px;min-height:383.02px;display:grid;grid-template-rows:minmax(0,1fr) 271.02px minmax(0,1fr) auto;align-content:stretch;position:relative}
+body[data-screen="detail"] #detail .case-caption{position:absolute;top:0;left:0;right:0;min-height:24px;height:24px;margin:0;display:flex;align-items:center}
+body[data-screen="detail"].native-back #detail .case-caption{position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body[data-screen="detail"] #detail .roulette{grid-row:2;height:271.02px;min-height:271.02px;width:calc(100% + 32px);margin:0 -16px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:16px;align-self:start;background:none;border:0;border-radius:0}
+body[data-screen="detail"] #detail .pointer{width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center;opacity:.7;color:#ecedee}
+body[data-screen="detail"] #detail .pointer svg{width:48px;height:48px}
+body[data-screen="detail"] #detail .reel-window{height:143.02px;flex:0 0 143.02px;width:100%;margin:0;overflow:hidden}
+body[data-screen="detail"] #detail .reel-item{width:140px;flex:0 0 140px;height:143.02px}
+body[data-screen="detail"] #detail .reel-window #reel .reel-item>img{width:119px;height:119px;top:0;left:10.5px;object-fit:contain}
+body[data-screen="detail"] #detail .reel-price{top:100px;height:40px;border-radius:24px;padding:0 8px;gap:8px;background:rgba(255,255,255,.1);font-size:16px;font-weight:600;line-height:normal}
+.reel-star{position:relative;display:grid;place-items:center;flex:0 0 24px;width:24px;height:24px;color:#ffc235;font-size:24px;line-height:1}
+body[data-screen="detail"] #detail .reel-price .reel-star-image{position:absolute;inset:0;width:24px;height:24px;object-fit:contain;padding:0;background:none;border:none;outline:none;border-radius:0}
+body[data-screen="detail"] #detail .case-actions,body[data-screen="detail"] #detail .case-actions:has(#result:not(:empty)){grid-row:4;align-self:end;width:100%;padding:0;margin:0;position:relative;min-height:112px}
+body[data-screen="detail"] #detail .case-tools{margin:0 0 16px;gap:12px}
+body[data-screen="detail"] #detail .case-tools .secondary{height:40px;border-radius:16px;background:rgba(255,255,255,.2);padding:0 16px;gap:8px;font-size:14px;font-weight:600;line-height:20px;color:#fff}
+body[data-screen="detail"] #detail .case-actions .primary{height:56px;border-radius:20px;padding:0 24px;margin:0;display:flex;align-items:center;justify-content:center;gap:8px;background:#296dff;color:#fff;font-size:18px;font-weight:600;line-height:24px}
+.open-star{font-size:24px;line-height:24px}
+body[data-screen="detail"] #detail #result:not(:empty){position:absolute;bottom:calc(100% + 8px);left:0;right:0;line-height:16px;margin:0;font-size:12px;color:#fff}
+@media(max-width:350px){body[data-screen="detail"] .home-header .wallet,body[data-screen="detail"] .home-header .demo-tickets{padding:0 12px}body[data-screen="detail"] #detail .case-tools .secondary{padding:0 6px;font-size:12px}}

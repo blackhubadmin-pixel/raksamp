@@ -37,11 +37,11 @@
   {
     "name": "CBT-PR",
     "ip": "185.169.134.21",
-    "port": null
+    "port": 5125
   },
   {
     "name": "CBT2-PR",
     "ip": "185.169.134.20",
-    "port": null
+    "port": 5125
   }
 ]

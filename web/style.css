@@ -46,3 +46,43 @@ nav button span{font-size:28px;height:32px}
 .notice{color:#ffffff80}
 .link{color:#9ab8ff}
 @media(max-width:350px){.grid{gap:10px}.case{padding:10px 6px}.case .art{height:100px}.case .art>img:first-child{height:100px;max-height:100px}.meta{font-size:16px}.price{font-size:14px}}
+
+/* v4: menu layout based on supplied video */
+main{padding:8px 16px calc(88px + env(safe-area-inset-bottom))}
+body{background:radial-gradient(ellipse at 50% 25%,#292b35,#1c1d21 70%);background-attachment:fixed}
+.mode-menu{display:flex;flex-direction:column;gap:10px}
+.mode-tile{color:white;isolation:isolate;position:relative;overflow:hidden;text-align:left;border:0;border-radius:32px;box-shadow:inset 0 0 0 2px #ffffff18,inset 0 1px 0 #ffffff35;display:flex;align-items:center;width:100%;min-width:0;padding:0;gap:16px}
+.mode-tile.wide{height:100px;padding:0 16px}
+.mode-art{position:relative;z-index:1;display:grid;place-items:center;flex-shrink:0;width:70px;height:76px;font-size:48px;line-height:1}
+.mode-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 6px 8px #0003)}
+.mode-art.loaded>span{visibility:hidden}
+.mode-copy{position:relative;z-index:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.mode-copy strong{font-size:20px;font-weight:700;line-height:1.15}
+.mode-copy small{color:#ffffff90;font-size:14px;font-weight:500;line-height:1.2}
+.mode-copy .updated{font-size:11px;font-weight:700;background:white;color:#18191c;padding:4px 8px;border-radius:999px;align-self:flex-start}
+.mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.mode-tile.compact{min-height:132px;aspect-ratio:1.27;flex-direction:column;gap:0;align-items:stretch;justify-content:space-between;padding:12px 16px}
+.compact .mode-art{width:84px;height:84px;margin:0 auto;font-size:60px}
+.compact .mode-copy strong{font-size:20px;white-space:nowrap;letter-spacing:-.3px}
+.mode-pattern{position:absolute;z-index:0;inset:0;background-size:100% 100%;background-repeat:no-repeat;mix-blend-mode:overlay;opacity:.85;pointer-events:none}
+.compact:after{position:absolute;z-index:0;inset:0;content:"";pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse at 50% 40%,#ffffff26,transparent 70%)}
+.mode-free{background:linear-gradient(145deg,#3f4658,#272b35)}
+.mode-roulette{background:linear-gradient(145deg,#296eff,#1847aa)}
+.mode-upgrade{background:linear-gradient(145deg,#802fe4,#5c22a2)}
+.mode-plane{background:linear-gradient(145deg,#f39667,#b5507e,#4a2a78)}
+.mode-crush{background:linear-gradient(145deg,#1d22ad,#0b1244)}
+.mode-mines{background:linear-gradient(145deg,#e42f44,#911b28)}
+.mode-plinko{background:linear-gradient(145deg,#2cc7d5,#0d5d88)}
+.mode-contracts{background:linear-gradient(145deg,#e42fc6,#9c1d87)}
+.mode-eggs{background:linear-gradient(145deg,#24ba45,#127828)}
+.mode-pvp{background:linear-gradient(145deg,#ce682e,#984718)}
+.mode-slots{background:linear-gradient(145deg,#c19922,#754e12)}
+.mode-crush:before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle at 12% 18%,#fff 0 1px,transparent 2px),radial-gradient(circle at 78% 12%,#fff9 0 1px,transparent 2px),radial-gradient(circle at 88% 55%,#fff 0 1px,transparent 2px),radial-gradient(circle at 26% 74%,#fff8 0 1px,transparent 2px),radial-gradient(circle at 71% 86%,#fff9 0 1px,transparent 2px)}
+.about-wrap{display:flex;justify-content:center;margin:32px 0 16px}
+.about-game{background:#ffffff1a;border-radius:16px;color:#ffffff90;padding:8px 16px;font-size:14px;font-weight:600}
+.game-nav{padding:8px 0 calc(8px + env(safe-area-inset-bottom));background:#191b1f99;backdrop-filter:blur(50px) saturate(160%)}
+.game-nav button{padding:0 2px;gap:4px;min-width:0}
+.game-nav button .tab-icon{font-size:26px;height:30px}
+.game-nav button .tab-label{font-size:12px;height:auto;line-height:1.15;font-weight:600}
+.game-nav button.active{color:#296eff}
+@media(max-width:365px){main{padding-inline:12px}.mode-tile.compact{padding:10px 12px;min-height:118px;border-radius:28px}.compact .mode-art{width:70px;height:70px}.compact .mode-copy strong{font-size:18px}.game-nav button .tab-label{font-size:10px}}

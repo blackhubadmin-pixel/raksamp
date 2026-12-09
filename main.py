@@ -1,120 +1,243 @@
+import hashlib
+import hmac
+import json
 import logging
 import os
+import secrets
 import sqlite3
 import time
+import uuid
 from pathlib import Path
+from threading import Thread
+from urllib.parse import parse_qsl, urlsplit
 
 import requests
-from bronline import online_report
-from webapp import start_web
-from urllib.parse import urlsplit
+from flask import Flask, jsonify, request, send_from_directory
+from waitress import serve
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-log = logging.getLogger('monitor')
-WEBAPP_URL = os.getenv('WEBAPP_URL', '').strip()
-BRONLINE_COOLDOWN = 5.0
-_bronline_last = {}
+ROOT = Path(__file__).resolve().parent
+TOKEN = os.getenv("BOT_TOKEN", "").strip()
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+DB = os.getenv("DB_PATH", "neon_case.sqlite3")
+INITIAL = 50000
+CATALOG = json.loads((ROOT / "cases.json").read_text(encoding="utf-8"))["cases"]
+CASES = {c["id"]: c for c in CATALOG}
+PRIZES = [
+    {"name": "Неоновый кристалл", "icon": "💎", "rarity": "Коллекционный"},
+    {"name": "Космическая капсула", "icon": "🪐", "rarity": "Коллекционный"},
+    {"name": "Светящийся робот", "icon": "🤖", "rarity": "Коллекционный"},
+    {"name": "Звёздный талисман", "icon": "🌟", "rarity": "Коллекционный"},
+    {"name": "Синий тотем", "icon": "🌀", "rarity": "Коллекционный"},
+    {"name": "Радужный медведь", "icon": "🧸", "rarity": "Коллекционный"},
+]
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 8192
+log = logging.getLogger("neon-case")
 
 
-def open_db(path):
-    db = sqlite3.connect(path)
-    db.execute('CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)')
+def verify_init(raw, token, now=None):
+    if not raw or len(raw) > 16000 or not token:
+        raise ValueError("Открой Mini App через Telegram")
+    pairs = parse_qsl(raw, strict_parsing=True, keep_blank_values=True, max_num_fields=50)
+    data = dict(pairs)
+    if len(pairs) != len(data):
+        raise ValueError("Некорректная авторизация")
+    supplied = data.pop("hash", "")
+    check = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+    key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    expected = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(supplied, expected):
+        raise ValueError("Некорректная авторизация")
+    now = time.time() if now is None else now
+    age = now - int(data["auth_date"])
+    if age < -60 or age > 86400:
+        raise ValueError("Сессия истекла. Открой приложение заново")
+    user = json.loads(data["user"])
+    uid = user["id"]
+    if type(uid) is not int or uid <= 0:
+        raise ValueError("Некорректный пользователь")
+    return uid, str(user.get("first_name", "Игрок"))[:80]
+
+
+def connect():
+    db = sqlite3.connect(DB, timeout=10)
+    db.row_factory = sqlite3.Row
     return db
 
 
-def get_meta(db, key, default=''):
-    row = db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()
-    return row[0] if row else default
+def init_db():
+    Path(DB).parent.mkdir(parents=True, exist_ok=True)
+    with connect() as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS users(
+          id INTEGER PRIMARY KEY, name TEXT NOT NULL, balance INTEGER NOT NULL,
+          bonus_day INTEGER NOT NULL DEFAULT -1);
+        CREATE TABLE IF NOT EXISTS collection(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL,
+          case_id TEXT NOT NULL, item TEXT NOT NULL, created INTEGER NOT NULL,
+          request_id TEXT NOT NULL, UNIQUE(uid, request_id));
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS collection_user ON collection(uid,id)")
 
 
-def set_meta(db, key, value):
-    db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (key, str(value)))
+def identity():
+    try:
+        return verify_init(request.headers.get("X-Telegram-Init-Data", ""), TOKEN)
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return None
 
 
-class Telegram:
-    def __init__(self, token):
-        self.base = f'https://api.telegram.org/bot{token}/'
-        self.session = requests.Session()
-
-    def call(self, method, **params):
-        try:
-            r = self.session.post(self.base + method, json=params, timeout=35)
-            data = r.json()
-        except (requests.RequestException, ValueError):
-            # Не выводим URL с токеном в журнал.
-            raise RuntimeError('Ошибка связи с Telegram') from None
-        if not data.get('ok'):
-            raise RuntimeError(f'Telegram API: {data.get("error_code", "unknown")}')
-        return data['result']
-
-    def send(self, chat, message, keyboard=False):
-        params = dict(chat_id=chat, text=message, link_preview_options={'is_disabled': True})
-        if keyboard:
-            keys = [[{'text':'🎮 BR Online'}]]
-            if WEBAPP_URL:
-                keys.insert(0, [{'text':'📊 Мониторинг', 'web_app': {'url': WEBAPP_URL}}])
-            params['reply_markup'] = {'keyboard': keys, 'resize_keyboard':True}
-        return self.call('sendMessage', **params)
+def prepare(db, uid, name):
+    db.execute("INSERT OR IGNORE INTO users(id,name,balance) VALUES(?,?,?)",
+               (uid, name, INITIAL))
+    db.execute("UPDATE users SET name=? WHERE id=?", (name, uid))
 
 
-
-def handle(tg, db, update):
-    msg = update.get('message', {})
-    chat = msg.get('chat', {})
-    if chat.get('type') != 'private':
-        return
-    cid = chat['id']
-    text = msg.get('text', '').strip()
-    command = text.split()[0].split('@')[0] if text.startswith('/') else text
-    if command in ('/start', '/help'):
-        tg.send(cid, 'Для проверки онлайна нажми BR Online или отправь /bronline.\n\ntg: @dyrkatesta', True)
-    elif command in ('/bronline', '🎮 BR Online'):
-        now = time.monotonic()
-        for user_id, last in list(_bronline_last.items()):
-            if now - last >= BRONLINE_COOLDOWN:
-                del _bronline_last[user_id]
-        if cid in _bronline_last:
-            return
-        try:
-            tg.send(cid, online_report(), True)
-        finally:
-            _bronline_last[cid] = time.monotonic()
-    else:
-        tg.send(cid, 'Для проверки онлайна отправь /bronline.', True)
+def state(db, uid):
+    u = db.execute("SELECT name,balance,bonus_day FROM users WHERE id=?", (uid,)).fetchone()
+    items = db.execute("SELECT id,case_id,item,created FROM collection WHERE uid=? ORDER BY id DESC LIMIT 200", (uid,)).fetchall()
+    total = db.execute("SELECT COUNT(*) FROM collection WHERE uid=?", (uid,)).fetchone()[0]
+    return {"name":u["name"], "balance":u["balance"], "total":total,
+            "can_bonus":u["bonus_day"] != int(time.time() // 86400),
+            "items":[{"id":r["id"],"case_id":r["case_id"],"created":r["created"],**json.loads(r["item"])} for r in items]}
 
 
-def main():
-    token = os.getenv('BOT_TOKEN', '').strip()
-    if not token:
-        raise SystemExit('Укажи BOT_TOKEN в переменных окружения хостинга.')
-    path = Path(os.getenv('DB_PATH', 'monitor.sqlite3'))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = open_db(path)
-    if WEBAPP_URL and (urlsplit(WEBAPP_URL).scheme != 'https' or not urlsplit(WEBAPP_URL).hostname):
-        raise SystemExit('WEBAPP_URL должен быть публичным HTTPS URL')
-    start_web()
-    tg = Telegram(token)
-    tg.call('deleteWebhook', drop_pending_updates=False)
-    tg.call('setMyCommands', commands=[{'command':'start','description':'Меню'}, {'command':'bronline','description':'Онлайн серверов'}])
-    if WEBAPP_URL:
-        tg.call('setChatMenuButton', menu_button={'type':'web_app','text':'Мониторинг','web_app':{'url':WEBAPP_URL}})
-    log.info('Бот запущен: прямой мониторинг по запросу')
-    offset = int(get_meta(db, 'offset', '0'))
+@app.after_request
+def headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/")
+def index():
+    return send_from_directory(ROOT / "web", "index.html")
+
+
+@app.get("/assets/<path:name>")
+def assets(name):
+    return send_from_directory(ROOT / "web", name)
+
+
+@app.get("/health")
+def health():
+    return jsonify(ok=True)
+
+
+@app.get("/api/catalog")
+def catalog():
+    return jsonify(cases=CATALOG, prizes=PRIZES, demo=True, odds="1/6 для каждого из шести вымышленных предметов")
+
+
+@app.get("/api/state")
+def get_state():
+    who = identity()
+    if not who:
+        return jsonify(error="Открой Mini App из Telegram или обнови сессию"), 401
+    with connect() as db:
+        prepare(db, *who)
+        return jsonify(state(db, who[0]))
+
+
+@app.post("/api/open")
+def open_case():
+    who = identity()
+    if not who:
+        return jsonify(error="Открой Mini App из Telegram"), 401
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(error="Некорректный запрос"), 400
+    case = CASES.get(body.get("case_id")) if isinstance(body.get("case_id"), str) else None
+    try:
+        rid = str(uuid.UUID(body.get("request_id", "")))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify(error="Некорректный запрос"), 400
+    if not case:
+        return jsonify(error="Кейс не найден"), 404
+    uid, name = who
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        prepare(db, uid, name)
+        old = db.execute("SELECT item,case_id FROM collection WHERE uid=? AND request_id=?", (uid,rid)).fetchone()
+        if old:
+            if old["case_id"] != case["id"]:
+                return jsonify(error="Повтор запроса с другим кейсом"), 409
+            return jsonify(prize=json.loads(old["item"]),state=state(db,uid))
+        cur = db.execute("UPDATE users SET balance=balance-? WHERE id=? AND balance>=?", (case["price"],uid,case["price"]))
+        if cur.rowcount != 1:
+            return jsonify(error="Недостаточно условных очков"), 409
+        prize = secrets.choice(PRIZES)
+        db.execute("INSERT INTO collection(uid,case_id,item,created,request_id) VALUES(?,?,?,?,?)",
+                   (uid,case["id"],json.dumps(prize,ensure_ascii=False),int(time.time()),rid))
+        return jsonify(prize=prize,state=state(db,uid))
+
+
+@app.post("/api/bonus")
+def bonus():
+    who = identity()
+    if not who:
+        return jsonify(error="Открой Mini App из Telegram"), 401
+    uid, name = who
+    day = int(time.time() // 86400)
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        prepare(db, uid, name)
+        db.execute("UPDATE users SET balance=balance+10000, bonus_day=? WHERE id=? AND bonus_day<>?", (day,uid,day))
+        return jsonify(state(db,uid))
+
+
+def telegram(method, **params):
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{TOKEN}/{method}", json=params, timeout=35)
+        data = r.json()
+        if not data.get("ok"):
+            raise RuntimeError("Telegram API rejected request")
+        return data["result"]
+    except (requests.RequestException, ValueError, KeyError):
+        raise RuntimeError("Telegram API unavailable") from None
+
+
+def bot_loop():
+    button = {"text":"Открыть NEON CASE","web_app":{"url":WEBAPP_URL}}
+    offset = 0
     while True:
         try:
-            updates = tg.call('getUpdates', offset=offset, timeout=20, allowed_updates=['message'])
-            for update in updates:
-                try:
-                    handle(tg, db, update)
-                except RuntimeError as e:
-                    log.warning('Ошибка обработки сообщения: %s', e)
-                offset = update['update_id'] + 1
-                with db:
-                    set_meta(db, 'offset', offset)
+            telegram("deleteWebhook",drop_pending_updates=False)
+            telegram("setChatMenuButton",menu_button={"type":"web_app",**button})
+            telegram("setMyCommands",commands=[{"command":"start","description":"Открыть демо"}])
+            break
         except RuntimeError as e:
-            log.warning('%s', e)
+            log.warning("%s",e)
+            time.sleep(10)
+    while True:
+        try:
+            updates = telegram("getUpdates",offset=offset,timeout=20,allowed_updates=["message"])
+            for update in updates:
+                msg = update.get("message", {})
+                chat = msg.get("chat", {})
+                if chat.get("type") == "private":
+                    telegram("sendMessage",chat_id=chat["id"],
+                             text="NEON CASE — коллекционная демоверсия. Только условные очки, без платежей и вывода.",
+                             reply_markup={"inline_keyboard":[[button]]})
+                offset = update["update_id"] + 1
+        except RuntimeError as e:
+            log.warning("%s",e)
             time.sleep(5)
 
 
-if __name__ == '__main__':
+def main():
+    logging.basicConfig(level=logging.INFO)
+    if not TOKEN:
+        raise SystemExit("Укажи новый BOT_TOKEN в переменных окружения.")
+    url = urlsplit(WEBAPP_URL)
+    if url.scheme != "https" or not url.hostname:
+        raise SystemExit("Укажи публичный HTTPS WEBAPP_URL.")
+    init_db()
+    Thread(target=bot_loop,daemon=True).start()
+    serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)
+
+
+if __name__ == "__main__":
     main()

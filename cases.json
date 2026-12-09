@@ -1,0 +1,203 @@
+{
+  "source": "Названия и числа цен из записи 36714.mp4; числовые цены используются только как условные очки демо. Иконки и коллекционные предметы — собственные заменители.",
+  "cases": [
+    {
+      "id": "case_01",
+      "name": "Ramen",
+      "price": 399,
+      "tag": "Onyx",
+      "icon": "🍜",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_02",
+      "name": "Dogg",
+      "price": 999,
+      "tag": "Onyx",
+      "icon": "🐶",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_03",
+      "name": "Roc...",
+      "price": 1299,
+      "tag": "Black",
+      "icon": "🚀",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_04",
+      "name": "Doll",
+      "price": 1999,
+      "tag": "Onyx",
+      "icon": "🧸",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_05",
+      "name": "Luc...",
+      "price": 2499,
+      "tag": "Black",
+      "icon": "🏆",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_06",
+      "name": "Rider",
+      "price": 4999,
+      "tag": "Black",
+      "icon": "🏎️",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_07",
+      "name": "Bear",
+      "price": 149,
+      "tag": "",
+      "icon": "🧸",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_08",
+      "name": "Player",
+      "price": 199,
+      "tag": "",
+      "icon": "🎮",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_09",
+      "name": "Mood",
+      "price": 249,
+      "tag": "",
+      "icon": "🦋",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_10",
+      "name": "Skull",
+      "price": 249,
+      "tag": "",
+      "icon": "💀",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_11",
+      "name": "Lamp",
+      "price": 299,
+      "tag": "",
+      "icon": "🪔",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_12",
+      "name": "Perfu...",
+      "price": 399,
+      "tag": "",
+      "icon": "🧴",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_13",
+      "name": "Papa...",
+      "price": 599,
+      "tag": "",
+      "icon": "⌚",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_14",
+      "name": "Pack",
+      "price": 999,
+      "tag": "",
+      "icon": "🎁",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_15",
+      "name": "Brac...",
+      "price": 999,
+      "tag": "",
+      "icon": "💍",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_16",
+      "name": "Shard",
+      "price": 999,
+      "tag": "",
+      "icon": "💎",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_17",
+      "name": "Hel...",
+      "price": 1499,
+      "tag": "",
+      "icon": "🛡️",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_18",
+      "name": "Loot",
+      "price": 1999,
+      "tag": "",
+      "icon": "📦",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_19",
+      "name": "Pepe",
+      "price": 2999,
+      "tag": "",
+      "icon": "🐸",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_20",
+      "name": "Sca...",
+      "price": 4999,
+      "tag": "",
+      "icon": "🦋",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_21",
+      "name": "Inv...",
+      "price": 9999,
+      "tag": "",
+      "icon": "🪐",
+      "original_prizes": null,
+      "original_probabilities": null
+    },
+    {
+      "id": "case_22",
+      "name": "Mil...",
+      "price": 14999,
+      "tag": "",
+      "icon": "👑",
+      "original_prizes": null,
+      "original_probabilities": null
+    }
+  ]
+}

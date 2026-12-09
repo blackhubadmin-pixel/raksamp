@@ -17,6 +17,8 @@ INTERVAL = max(60, int(os.getenv('CHECK_INTERVAL', '120')))
 TZ = ZoneInfo('Europe/Moscow')
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 log = logging.getLogger('monitor')
+BRONLINE_COOLDOWN = 5.0
+_bronline_last = {}
 
 
 def parse_servers(html):
@@ -159,7 +161,16 @@ def handle(tg, db, update):
     if command in ('/start','/help'):
         tg.send(cid, '💊 Добро пожаловать в мониторинг @dyrkatesta!\n\n📊 Онлайн — список серверов GS4U.\n🎮 BR Online (/bronline) — прямой Query заданного списка.\n🔔 Подписаться — уведомления об изменениях.\n🔕 Отписаться — отключить уведомления.\n\nДанные из GS4U; нулевой онлайн не означает, что сервер закрыт.', True)
     elif command in ('/bronline', '🎮 BR Online'):
-        tg.send(cid, online_report(), True)
+        now = time.monotonic()
+        for user_id, last in list(_bronline_last.items()):
+            if now - last >= BRONLINE_COOLDOWN:
+                del _bronline_last[user_id]
+        if cid in _bronline_last:
+            return
+        try:
+            tg.send(cid, online_report(), True)
+        finally:
+            _bronline_last[cid] = time.monotonic()
     elif command in ('/online', '📊 Онлайн'):
         tg.send(cid, report(db), True)
     elif command in ('/subscribe','🔔 Подписаться'):

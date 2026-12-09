@@ -96,7 +96,7 @@ def prepare(db, uid, name):
 
 def state(db, uid):
     u = db.execute("SELECT name,balance,bonus_day FROM users WHERE id=?", (uid,)).fetchone()
-    items = db.execute("SELECT id,case_id,item,created FROM collection WHERE uid=? ORDER BY id DESC LIMIT 200", (uid,)).fetchall()
+    items = db.execute("SELECT id,case_id,item,created FROM collection WHERE uid=? ORDER BY id DESC", (uid,)).fetchall()
     total = db.execute("SELECT COUNT(*) FROM collection WHERE uid=?", (uid,)).fetchone()[0]
     return {"name":u["name"], "balance":u["balance"], "total":total,
             "can_bonus":u["bonus_day"] != int(time.time() // 86400),
@@ -123,7 +123,7 @@ def assets(name):
 
 @app.get("/health")
 def health():
-    return jsonify(ok=True, app="neon-case", version="7.0")
+    return jsonify(ok=True, app="neon-case", version="9.0")
 
 
 @app.get("/api/catalog")

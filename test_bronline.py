@@ -20,3 +20,17 @@ class BRTests(unittest.TestCase):
     def test_total_over_1000(self):
         result = build_report([('🟢 A — 1200/1500', 1200), ('🟢 B — 500/1500', 500), ('🔴 C — нет ответа', None)])
         self.assertEqual(result, 'Online:\n\n🟢 A — 1200/1500\n🟢 B — 500/1500\n🔴 C — нет ответа\n\nОбщий онлайн: 1700\n\n\ntg: @dyrkatesta')
+
+    def test_snapshot_shared(self):
+        import bronline
+        from unittest.mock import patch
+        bronline._cache = None
+        try:
+            with patch('bronline.query', return_value=(123,1500)) as q:
+                s = bronline.snapshot()
+                self.assertEqual(s['total'], 123 * len(s['servers']))
+                self.assertEqual(s['answered'], len(s['servers']))
+                self.assertEqual(bronline.online_report(), s['report'])
+                self.assertEqual(q.call_count, len(s['servers']))
+        finally:
+            bronline._cache = None

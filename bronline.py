@@ -101,7 +101,8 @@ def build_report(results):
     return '\n'.join(lines)
 
 
-def online_report():
+def snapshot():
+    """One cached batch for both Telegram and the web dashboard."""
     global _cache, _cached_at
     with _lock:
         if _cache is not None and time.monotonic() - _cached_at < 30:
@@ -109,6 +110,26 @@ def online_report():
         servers = json.loads(CONFIG.read_text(encoding='utf-8'))
         with ThreadPoolExecutor(max_workers=4) as pool:
             result = list(pool.map(check, servers))
-        _cache = build_report(result)
+        cards = []
+        for server, (line, count) in zip(servers, result):
+            capacity = int(line.rsplit('/', 1)[1]) if count is not None else None
+            cards.append({
+                'name': server['name'], 'ip': server['ip'], 'port': server['port'],
+                'players': count, 'capacity': capacity,
+                'status': 'online' if count is not None else
+                          'ping' if line.startswith('🟡') else 'unknown',
+                'detail': line.split(' — ', 1)[-1],
+            })
+        total = sum(c['players'] for c in cards if c['players'] is not None)
+        answered = sum(c['players'] is not None for c in cards)
+        _cache = {
+            'servers': cards, 'total': total if answered else None,
+            'answered': answered, 'updated_at': int(time.time()),
+            'report': build_report(result),
+        }
         _cached_at = time.monotonic()
         return _cache
+
+
+def online_report():
+    return snapshot()['report']

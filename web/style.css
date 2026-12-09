@@ -86,3 +86,42 @@ body{background:radial-gradient(ellipse at 50% 25%,#292b35,#1c1d21 70%);backgrou
 .game-nav button .tab-label{font-size:12px;height:auto;line-height:1.15;font-weight:600}
 .game-nav button.active{color:#296eff}
 @media(max-width:365px){main{padding-inline:12px}.mode-tile.compact{padding:10px 12px;min-height:118px;border-radius:28px}.compact .mode-art{width:70px;height:70px}.compact .mode-copy strong{font-size:18px}.game-nav button .tab-label{font-size:10px}}
+
+/* v5: align card geometry and navigation to observed reference frames; LIVE unchanged. */
+body{background:radial-gradient(ellipse at 50% 5%,#30313b,#202126 55%,#191b1f);background-attachment:fixed}
+.home-header{flex-direction:column;justify-content:center;gap:12px;padding:4px 0 0}
+.home-header .brand{font-size:14px;font-weight:600;letter-spacing:0}
+.home-header .wallet{height:42px;padding:0 12px 0 20px;gap:8px;font-size:15px;justify-content:center;background:#ffffff1a}
+.home-header .point-icon{font-size:20px;line-height:1;color:#ffc235}
+.home-header .wallet button{height:22px;padding:0 10px;font-size:12px;line-height:22px}
+#home .mode-menu{gap:10px}
+#home .mode-grid{margin-top:6px;gap:10px}
+#home .mode-tile{border-radius:32px;box-shadow:inset 0 0 0 2px #ffffff1a,inset 0 1px 0 #ffffff38}
+#home .wide{height:100px;padding:0 16px;gap:16px}
+#home .compact{aspect-ratio:auto;height:auto;min-height:0;padding:12px 16px;gap:4px;justify-content:flex-start;align-items:stretch}
+#home .compact .mode-art{width:84px;height:84px;aspect-ratio:1;margin:0 auto 4px}
+#home .compact .mode-copy{padding:0;text-align:left}
+#home .mode-copy strong{font-size:20px;font-weight:700;line-height:1.2;letter-spacing:0}
+#home .mode-copy small{color:#ffffff80}
+#home .mode-copy .updated{color:#17181b;background:#fff;font-size:12px;line-height:1.2}
+#home .mode-plane .mode-art img{transform:scale(1.15) rotate(-8deg)}
+#home .mode-free{background:radial-gradient(ellipse at center,#3f4658,#272b35)}
+#home .mode-roulette{background:radial-gradient(ellipse at center,#296eff,#1847aa)}
+#home .mode-upgrade{background:linear-gradient(-145deg,#802fe4,#5c22a2)}
+#home .mode-plane{background:linear-gradient(-145deg,#f39667,#b5507e 45%,#4a2a78)}
+#home .mode-crush{background:linear-gradient(-145deg,#1d22ad,#0b1244)}
+#home .mode-mines{background:linear-gradient(-145deg,#e42f44,#911b28)}
+#home .mode-plinko{background:linear-gradient(-145deg,#2cc7d5,#0d5d88)}
+#home .mode-contracts{background:linear-gradient(-145deg,#e42fc6,#9c1d87)}
+#home .mode-eggs{background:linear-gradient(-145deg,#24ba45,#127828)}
+#home .mode-pvp{background:linear-gradient(-145deg,#ce682e,#984718)}
+#home .mode-slots{background:linear-gradient(-145deg,#c19922,#754e12)}
+#home .compact:after{background:linear-gradient(180deg,#0000 45%,#00000059),radial-gradient(60% 62% at 50% 40%,#ffffff73 0,#0000 100%);mix-blend-mode:overlay}
+#home .mode-pattern{opacity:1}
+#home .mode-eggs .mode-pattern{mix-blend-mode:normal}
+.game-nav{background:#191b1f99;backdrop-filter:blur(50px) saturate(160%);padding:8px 0 calc(10px + env(safe-area-inset-bottom))}
+.game-nav button{color:#8d8e8f;gap:4px}
+.game-nav button svg.tab-icon{width:32px;height:32px;display:block}
+.game-nav button .tab-label{font-size:12px;font-weight:600;line-height:1.2}
+.game-nav button.active{color:#296eff}
+@media(max-width:365px){#home .compact{padding:12px 12px}#home .compact .mode-copy strong{font-size:18px}.game-nav button .tab-label{font-size:10px}}

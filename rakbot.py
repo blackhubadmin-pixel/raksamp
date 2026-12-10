@@ -21,7 +21,8 @@ DATA = ROOT / ".bbot"
 REVISION = "2aa048da0219124e1c0c5b4cbb81805c45e28338"
 ENGINE = DATA / ("PyRakBR-" + REVISION)
 
-CLIENT_VERSIONS = (1547, 1626)
+CLIENT_VERSIONS = (1547, 1626, 1630)
+CBT2_CLIENT_VERSION = 1630
 DEFAULT_CLIENT_VERSION = 1547
 
 REPEAT_MIN = 15
@@ -227,6 +228,8 @@ def get_profile(ip, port, nick, password=None):
 def launch(ip, port, nick, mode, password=None, number=0, client_version=DEFAULT_CLIENT_VERSION):
     if client_version not in CLIENT_VERSIONS:
         raise ValueError("Unsupported client version")
+    if client_version == CBT2_CLIENT_VERSION and mode != "existing":
+        raise ValueError("CBT2 requires an existing authorized test account")
     engine = prepare_engine()
     profile = get_profile(ip, port, nick, password)
     status = profile.with_name("status.json")
@@ -276,6 +279,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     # Preserve the rest of the original packet and keep its authorization unchanged.
     if client_version not in CLIENT_VERSIONS:
         raise ValueError("Unsupported client version")
+    if client_version == CBT2_CLIENT_VERSION and mode != "existing":
+        raise ValueError("CBT2 requires an existing authorized test account")
 
     def configure_client_version():
         rpc_id, original = RPC_BUILDERS["client_join"]

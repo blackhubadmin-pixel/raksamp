@@ -212,14 +212,16 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             return
         data["port"] = int(value)
         data["step"] = "client_version"
-        await update.effective_message.reply_text("Выберите версию подключения:", reply_markup=keyboard([
-            [("Обычная (как раньше)", "version:1547")],
-            [("ЗБТ — 1626", "version:1626")],
-            [("↩ Отмена", "menu")],
-        ]))
+        versions = [[("Обычная (как раньше)", "version:1547")],
+                    [("ЗБТ — 1626", "version:1626")]]
+        if data["mode"] == "existing":
+            versions.append([("ЗБТ 2 (CBT2) — 1630", "version:1630")])
+        versions.append([("↩ Отмена", "menu")])
+        await update.effective_message.reply_text("Выберите версию подключения:", reply_markup=keyboard(versions))
     elif data.get("step") == "client_version":
-        if value not in ("1547", "1626"):
-            await update.effective_message.reply_text("Выберите 1547 или 1626.")
+        allowed = (1547, 1626, 1630) if data["mode"] == "existing" else (1547, 1626)
+        if value not in tuple(map(str, allowed)):
+            await update.effective_message.reply_text("Выберите " + ", ".join(map(str, allowed)) + ".")
             return
         await select_version(update, context, int(value))
     elif data.get("step") == "nick":
@@ -253,6 +255,9 @@ async def select_version(update, context, version):
     data = context.user_data
     if data.get("step") != "client_version" or version not in rakbot.CLIENT_VERSIONS:
         await update.effective_message.reply_text("Выбор устарел. Откройте /start.", reply_markup=menu())
+        return
+    if version == rakbot.CBT2_CLIENT_VERSION and data["mode"] != "existing":
+        await update.effective_message.reply_text("Для CBT2 выберите вход в существующий допущенный тестовый аккаунт.")
         return
     data["client_version"] = version
     if data["mode"] == "auto":
@@ -1035,7 +1040,7 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await begin_mode(update, context, action.split(":")[1])
     elif action.startswith("count:"):
         await set_count(update, context, action.split(":", 1)[1])
-    elif action in ("version:1547", "version:1626"):
+    elif action in ("version:1547", "version:1626", "version:1630"):
         await select_version(update, context, int(action.split(":")[1]))
     elif action == "saved":
         data = context.user_data

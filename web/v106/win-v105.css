@@ -1,0 +1,21 @@
+/* V10.5: measured win UI, local demo only. */
+.pc-catalog-mode .fc-head{visibility:hidden;pointer-events:none}
+#fc-screen .fc-win{padding:0;gap:0;z-index:3;overflow:auto;align-items:center;justify-content:center}
+#fc-screen:has(.fc-win) .fc-head{z-index:4}
+#fc-screen .fc-win-inner{width:100%;max-width:560px;display:flex;flex-direction:column;align-items:center;gap:0;animation:win105-in .5s ease;flex-shrink:0;isolation:isolate}
+@keyframes win105-in{from{opacity:.5;transform:scale(.95)}to{opacity:1;transform:none}}
+#fc-screen .fc-win h1{font-size:32px;line-height:1.22;font-weight:900;margin:0 0 16px;text-align:center;z-index:2}
+#fc-screen .win-art{position:relative;width:100%;height:120px;display:grid;place-items:center;isolation:isolate}
+#fc-screen .win-gift .win-art{height:160px}
+#fc-screen .win-art img{display:block;position:relative;width:120px;height:120px;object-fit:contain;z-index:1}
+#fc-screen .win-gift .win-art img{width:160px;height:160px}
+#fc-screen .fc-rays{z-index:0;position:absolute;left:50%;top:50%;width:80%;max-width:420px;aspect-ratio:1/1.15;background:repeating-conic-gradient(var(--win-ray) 0deg 25deg,transparent 25deg 40deg);mask-image:radial-gradient(circle,#000 10%,transparent 70%);animation:fc-rays 10s linear infinite}
+#fc-screen .win-info{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:12px;z-index:2}
+#fc-screen .win-info h3{font-size:24px;line-height:1.215;font-weight:700;color:#ffffff99;margin:0;text-align:center}
+#fc-screen .win-variant{height:28px;display:flex;align-items:center;padding:0 12px;border-radius:999px;font-size:14px;font-weight:600}
+#fc-screen .win-buttons{display:grid;gap:10px;width:100%;padding:0 16px;margin-top:40px;z-index:2}
+#fc-screen .win-buttons .fc-btn{margin:0;height:56px;font-size:18px;font-weight:600;border-radius:20px;gap:12px}
+#fc-screen .win-buttons .fc-secondary{background:#ffffff33}
+#fc-screen .win-buttons .win-share{background:white;color:black}
+#fc-screen .win-x2{display:inline-flex;align-items:center;justify-content:center;background:#296dff;color:white;height:28px;border-radius:999px;padding:0 12px;font-size:14px;font-weight:600}
+@media(max-height:530px){#fc-screen .fc-win{justify-content:flex-start;padding:64px 0 12px}#fc-screen .win-gift .win-art,#fc-screen .win-gift .win-art img{height:120px}#fc-screen .win-buttons{margin-top:20px}}

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 140" preserveAspectRatio="xMidYMid slice" fill="#fff">
+    <defs>
+        <g id="cloud">
+            <circle cx="-7" cy="1" r="6"/>
+            <circle cx="2" cy="-3" r="8"/>
+            <circle cx="11" cy="2" r="5"/>
+            <rect x="-13" y="1" width="29" height="6" rx="3"/>
+        </g>
+    </defs>
+
+    <use href="#cloud" transform="translate(10 30) scale(1.5)" opacity=".4"/>
+    <use href="#cloud" transform="translate(146 16) scale(1.05)" opacity=".3"/>
+    <use href="#cloud" transform="translate(152 80) scale(1.7)" opacity=".35"/>
+    <use href="#cloud" transform="translate(18 86) scale(.8)" opacity=".25"/>
+    <use href="#cloud" transform="translate(124 126) scale(1.2)" opacity=".28"/>
+
+    <circle cx="42" cy="11" r="1.4" opacity=".6"/>
+    <circle cx="118" cy="8" r="1" opacity=".5"/>
+    <circle cx="134" cy="48" r="1.4" opacity=".5"/>
+</svg>

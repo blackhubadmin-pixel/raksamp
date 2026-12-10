@@ -113,6 +113,22 @@ def headers(response):
 
 @app.get("/")
 def index():
+    from flask import redirect
+    return redirect("/v106/", code=302)
+
+
+@app.get("/v106/")
+def index_v106():
+    return send_from_directory(ROOT / "web" / "v106", "index.html")
+
+
+@app.get("/v106/<path:name>")
+def assets_v106(name):
+    return send_from_directory(ROOT / "web" / "v106", name)
+
+
+@app.get("/legacy")
+def legacy_index():
     return send_from_directory(ROOT / "web", "index.html")
 
 

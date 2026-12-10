@@ -155,9 +155,12 @@ async def begin_mode(update, context, mode):
         return
     context.user_data.update(step="count", mode=mode)
     limit = max_bots()
+    choices = sorted({n for n in (1, 2, 3, 5, 10, 15, 20, limit) if 1 <= n <= limit})
+    rows = [[(str(n), f"count:{n}") for n in choices[i:i + 4]] for i in range(0, len(choices), 4)]
+    rows.append([("↩ Назад", "menu")])
     await update.effective_message.reply_text(
-        f"Введите количество аккаунтов числом от 1 до {limit} обычным сообщением:",
-        reply_markup=keyboard([[("↩ Назад", "menu")]]),
+        f"Выберите количество аккаунтов кнопкой или введите число от 1 до {limit}:",
+        reply_markup=keyboard(rows),
     )
 
 
@@ -165,6 +168,7 @@ async def set_count(update, context, value):
     data = context.user_data
     limit = max_bots()
     if data.get("step") != "count" or data.get("mode") != "auto":
+        await update.effective_message.reply_text("Выбор устарел. Откройте /start и выберите режим заново.", reply_markup=menu())
         return
     if not value.isascii() or not value.isdecimal() or len(value) > len(str(limit)) or not 1 <= int(value) <= limit:
         await update.effective_message.reply_text(f"Введите целое число от 1 до {limit}:")
@@ -194,6 +198,7 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     elif data.get("step") == "control_input":
         await receive_control(update, context, value)
     elif data.get("step") == "count":
+        logging.getLogger(__name__).info("Telegram account-count input received")
         await set_count(update, context, value)
     elif data.get("step") == "ip":
         try:
@@ -1092,7 +1097,9 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 async def error_handler(update, context):
     # Do not log raw updates or exception messages: they may contain passwords or tokens.
     logging.getLogger(__name__).error("Telegram handler failed: %s", type(context.error).__name__)
-    if isinstance(update, Update) and update.callback_query and update.effective_chat and allowed(update):
+    if (isinstance(update, Update) and update.effective_user is not None
+            and update.effective_chat is not None and update.effective_chat.type == "private"
+            and allowed(update)):
         try:
             await update.effective_chat.send_message("Не удалось выполнить действие. Откройте /start и попробуйте снова.")
         except TelegramError:

@@ -224,9 +224,9 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         versions.append([("↩ Отмена", "menu")])
         await update.effective_message.reply_text("Выберите версию подключения:", reply_markup=keyboard(versions))
     elif data.get("step") == "client_version":
-        allowed = (1547, 1626, 1630) if data["mode"] == "existing" else (1547, 1626)
-        if value not in tuple(map(str, allowed)):
-            await update.effective_message.reply_text("Выберите " + ", ".join(map(str, allowed)) + ".")
+        allowed_versions = (1547, 1626, 1630) if data["mode"] == "existing" else (1547, 1626)
+        if value not in tuple(map(str, allowed_versions)):
+            await update.effective_message.reply_text("Выберите " + ", ".join(map(str, allowed_versions)) + ".")
             return
         await select_version(update, context, int(value))
     elif data.get("step") == "nick":

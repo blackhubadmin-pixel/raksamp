@@ -218,11 +218,14 @@ async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         data["port"] = int(value)
         data["step"] = "client_version"
         versions = [[("Обычная (как раньше)", "version:1547")],
-                    [("ЗБТ — 1626", "version:1626")]]
+                    [("Старая версия — 1626", "version:1626")]]
         if data["mode"] == "existing":
-            versions.append([("ЗБТ 2 (CBT2) — 1630", "version:1630")])
+            versions.insert(0, [("ЗБТ 2 (CBT2) — 1630", "version:1630")])
         versions.append([("↩ Отмена", "menu")])
-        await update.effective_message.reply_text("Выберите версию подключения:", reply_markup=keyboard(versions))
+        prompt = "Выберите версию подключения:"
+        if data["mode"] == "auto":
+            prompt += "\nCBT2 (1630) доступен для существующих допущенных аккаунтов."
+        await update.effective_message.reply_text(prompt, reply_markup=keyboard(versions))
     elif data.get("step") == "client_version":
         allowed_versions = (1547, 1626, 1630) if data["mode"] == "existing" else (1547, 1626)
         if value not in tuple(map(str, allowed_versions)):
@@ -312,7 +315,7 @@ async def run_batch(shared, accounts, ip, port, mode, progress, client_version):
 
     async def publish(header="Поочерёдный запуск"):
         nonlocal previous
-        text = "📡 Статус подключений\n\n" + header + "\n\n" + batch_summary(shared)
+        text = f"📡 Статус подключений\nВерсия подключения: {client_version}\n\n" + header + "\n\n" + batch_summary(shared)
         if text != previous:
             try:
                 await progress.edit_text(text, reply_markup=menu())
@@ -334,6 +337,11 @@ async def run_batch(shared, accounts, ip, port, mode, progress, client_version):
                 process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, mode, password, number, client_version)
             except Exception as exc:
                 logging.getLogger(__name__).error("RakBot launch failed: %s", type(exc).__name__)
+                if hasattr(progress, "reply_text"):
+                    try:
+                        await progress.reply_text(f"⚠️ Бот #{number}: ошибка запуска {type(exc).__name__}. Версия: {client_version}.")
+                    except TelegramError:
+                        pass
             else:
                 entry = {"process": process, "status": status, "nick": nick,
                          "endpoint": f"{ip}:{port}", "client_version": client_version}
@@ -445,7 +453,7 @@ def format_status(number, entry):
         message += f"\nВерсия подключения: {version}"
     failure = details.get("failure")
     if isinstance(failure, dict):
-        message += f"\nПоследняя сетевая ошибка: {failure.get('stage', '?')} — {failure.get('reason', '?')}"
+        message += f"\nКод: {failure.get('code', '?')}\nПоследняя ошибка: {failure.get('stage', '?')} — {failure.get('reason', '?')}"
     tutorial = details.get("tutorial")
     if tutorial == "waiting_quest":
         message += "\nПролог: ожидание начального задания и отправки регистрации."
@@ -1106,12 +1114,46 @@ async def error_handler(update, context):
             pass
 
 
+async def notify_worker_exits(app):
+    owner = int(os.environ["BOT_OWNER_ID"])
+    while True:
+        for number, entry in list(app.bot_data.get("bots", {}).items()):
+            process = entry["process"]
+            if process.poll() is None or entry.get("exit_notified"):
+                continue
+            details = read_status(entry)
+            failure = details.get("failure")
+            state = details.get("state", "unknown")
+            if process.returncode == 0 and not entry.get("launch_timeout") and not failure:
+                entry["exit_notified"] = True
+                continue
+            version = details.get("client_version", entry.get("client_version", "?"))
+            message = f"⚠️ Бот #{number}: процесс завершён\nВерсия: {version}\nКод процесса: {process.returncode}\nСостояние: {state}"
+            if entry.get("launch_timeout"):
+                message += "\nПричина контроллера: истекли 60 секунд ожидания входа."
+            if isinstance(failure, dict):
+                message += f"\nКод ошибки: {failure.get('code', '?')}\nЭтап: {failure.get('stage', '?')}\nПричина: {failure.get('reason', 'не передана')}"
+            else:
+                message += "\nДвижок не сохранил подробную причину завершения; причина сервера неизвестна."
+            try:
+                await app.bot.send_message(owner, message[:3500])
+            except TelegramError:
+                continue
+            entry["exit_notified"] = True
+        await asyncio.sleep(3)
+
+
 async def startup(app):
     await app.bot_data["cluster"].serve()
+    app.bot_data["exit_monitor"] = asyncio.create_task(notify_worker_exits(app))
 
 
 async def shutdown(app):
     # Stop creating new workers, but do not terminate existing sessions.
+    monitor = app.bot_data.pop("exit_monitor", None)
+    if monitor is not None:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
     await app.bot_data["cluster"].close()
     await cancel_launch(app.bot_data)
 

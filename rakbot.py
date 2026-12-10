@@ -345,7 +345,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
     character = None
 
     def clean(value):
-        return str(value or "").replace(account["password"], "[скрыто]")[:1800]
+        text = str(value or "")
+        password = account.get("password")
+        return (text.replace(password, "[скрыто]") if password else text)[:1800]
 
     def set_screen(key, text, choices=()):
         with lock:
@@ -563,8 +565,9 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
 
     @emitter.on("onRequestConnect", sync=True)
     def on_request_connect(api):
-        nonlocal connection_stage
+        nonlocal connection_stage, disconnect_reason
         with lock:
+            disconnect_reason = None
             connection_stage = "handshake"
             note("Запрошено сетевое соединение")
 
@@ -656,7 +659,7 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
                     if handshake in ("open_connection_reply", "auth_key", "connection_request_accepted", "init_game"):
                         stage = "handshake:" + handshake
                 last_failure = {"code": "disconnected", "stage": stage,
-                                "reason": disconnect_reason or "Сервер прислал отключение без кода причины"}
+                                "reason": disconnect_reason or "Движок сообщил об отключении; причина сервера не получена"}
                 note("Отключение на этапе " + stage + ": " + last_failure["reason"])
             spawn_options = None
             spawn_queued = False
@@ -1028,6 +1031,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
         bot.session.registration.handle = handle_auth
         if not bot.api.connect():
             if not (bot.session.is_reconnecting() or bot.session.is_handshake_recovery_pending()):
+                if network_failure is None:
+                    record_failure("connection_failed", connection_stage, "Движок вернул отказ подключения без подробной причины")
                 report(network_failure or "connection_failed")
                 return 1
         while not stopping:
@@ -1126,6 +1131,8 @@ def worker(profile, mode, client_version=DEFAULT_CLIENT_VERSION):
             elif bot.session.is_handshake_recovery_pending():
                 report("connecting")
             else:
+                if network_failure is None:
+                    record_failure("disconnected", connection_stage, "Движок сообщил об отсутствии соединения; причина сервера неизвестна")
                 report("disconnected")
                 return 1
             time.sleep(1)

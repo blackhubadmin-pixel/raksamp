@@ -2,7 +2,7 @@
 const screen=document.querySelector('#topup-screen'),scroll=screen.querySelector('.tu-scroll'),methods=[...screen.querySelectorAll('.tu-method')],money=screen.querySelector('.tu-money'),giftPanel=screen.querySelector('.tu-gifts'),grid=screen.querySelector('.tu-grid'),input=screen.querySelector('input'),sizer=screen.querySelector('.tu-number span'),number=screen.querySelector('.tu-number'),submit=screen.querySelector('.tu-submit'),modal=screen.querySelector('.tu-modal'),star='assets/star.52d3d82d53c4e99522a3.png',fmt=new Intl.NumberFormat('ru-RU'),key='neon-case-test-balance-v7';
 const MAX_TOPUP=20000;
 let mode=0,amount=200,balance=0,pending=null,opened=false,returnFocus=null;
-let quota=null,quotaClock=0,checking=false,claiming=false,quotaError='';
+let quota=null,quotaClock=0,checking=false,claiming=false,quotaError='',nextCheck=0;
 const daily=window.NeonDailyTopup;
 const quotaNote=document.createElement('p');quotaNote.className='tu-quota';quotaNote.setAttribute('role','status');submit.parentElement.insertBefore(quotaNote,submit);
 const store=window.NeonPlayerStore||localStorage;
@@ -14,12 +14,12 @@ function remainingQuota(){return quota?Math.max(0,Math.ceil(quota.reset_at-quota
 function applyQuota(value){quota=value;quotaClock=performance.now();quotaError='';if(amount>remainingStars()||amount===0&&remainingStars()>0)setAmount(amount>0?amount:Math.min(200,remainingStars()),true)}
 async function checkQuota(){
  if(checking||claiming)return;
- checking=true;quotaError='';updateSubmit();
+ checking=true;quotaError='';nextCheck=performance.now()+5000;updateSubmit();
  try{if(!daily)throw Error('Открой Mini App через Telegram');applyQuota(await daily.status())}
  catch(e){quotaError=e.message||'Не удалось проверить лимит';quota=null}
  finally{checking=false;updateSubmit()}
 }
-function updateSubmit(){let text='Пополнить';if(mode===0)text+=` ${fmtMoney(amount*.0172)} GRAM`;if(mode===3||mode===4)text+=` ${fmtMoney(amount*.013)}$`;submit.textContent=text;const blocked=!quota?.available||checking||claiming;
+function updateSubmit(){let text='Пополнить';if(mode===0)text+=` ${fmtMoney(amount*.0172)} GRAM`;if(mode===3||mode===4)text+=` ${fmtMoney(amount*.013)}$`;submit.textContent=text;const blocked=!quota?.available||checking||claiming||remainingQuota()===0;
  submit.disabled=amount<=0||amount>remainingStars()||mode===2||blocked;
  input.disabled=checking||claiming||!!quota&&!quota.available;
  screen.querySelectorAll('[data-add]').forEach(b=>b.disabled=checking||claiming||!!quota&&!quota.available||amount>=remainingStars());
@@ -43,5 +43,5 @@ modal.addEventListener('close',async()=>{
  catch(e){if(e.data&&typeof e.data.available==='boolean')applyQuota(e.data);quotaError=e.status===429?'':(e.message||'Не удалось начислить звёзды');if(!e.status||e.status===409||e.status===401)quota=null}
  finally{claiming=false;updateSubmit()}
 });
-setInterval(()=>{if(opened&&!claiming&&!checking){if(quota&&remainingQuota()===0)checkQuota();else updateSubmit()}},1000);modal.addEventListener('click',e=>{if(e.target===modal)modal.close('cancel')});window.addEventListener('resize',()=>{if(opened)setAmount(input.value)});updateBalance();
+setInterval(()=>{if(opened&&!claiming&&!checking){if((!quota||remainingQuota()===0)&&performance.now()>=nextCheck)checkQuota();else updateSubmit()}},1000);modal.addEventListener('click',e=>{if(e.target===modal)modal.close('cancel')});window.addEventListener('resize',()=>{if(opened)setAmount(input.value)});updateBalance();
 })();

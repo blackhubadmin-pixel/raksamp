@@ -246,9 +246,9 @@ function weightedPick(items){
  return items[items.length-1];
 }
 function prizeList(){
- const available=pool();
- const unavailable=kind==='paid'?[]:(D.prizes[kind]||[]).filter(p=>!!p.image);
- return `${kind!=='paid'?'<p>В этом кейсе выпадают только тестовые звёзды.</p>':''}<div class="fc-prizegrid">${available.map(prize).join('')}</div>${unavailable.length?`<h3 class="fc-unavailable-heading">Недоступные подарки</h3><p class="fc-unavailable-note">Для просмотра — эти подарки не выпадают в данном кейсе.</p><div class="fc-prizegrid fc-unavailable-grid">${unavailable.map(prize).join('')}</div>`:''}${btn('Закрыть','dismiss','fc-secondary')}`;
+ const free=kind!=='paid',items=free?(D.prizes[kind]||[]):pool();
+ const tile=p=>free&&p.image?prize(p).replace('</div>','<span class="fc-unavailable-tag">Недоступен</span></div>'):prize(p);
+ return `${free?'<p>Выпадают только тестовые звёзды. Подарки показаны для просмотра.</p>':''}<div class="fc-prizegrid">${items.map(tile).join('')}</div>${btn('Закрыть','dismiss','fc-secondary')}`;
 }
 function pick(){
  const a=pool();

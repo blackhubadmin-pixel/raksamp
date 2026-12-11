@@ -1,9 +1,10 @@
 (()=>{'use strict';
 const D=window.NEON_FREE_DATA,A=D.assets,paid=window.NEON_PAID_CASES||[],star='assets/star.52d3d82d53c4e99522a3.png',channel='https://t.me/dyrkatesta',screen=document.querySelector('#fc-screen'),sheet=document.querySelector('#fc-sheet'),fmt=n=>Number(n).toLocaleString('ru-RU'),KEY='neon-case-free-v9',DAY=86400000,TICKET_COST=10,TASK_REWARD=1000;
-let state={tickets:0,lastDaily:0,subscribed:false,taskClaimed1000:false,inventory:[]};try{const x=JSON.parse(localStorage.getItem(KEY)||'null');if(x){state={...state,...x};if(!Number.isSafeInteger(state.tickets)||state.tickets<0)state.tickets=0;if(!Array.isArray(state.inventory))state.inventory=[];if(!Number.isFinite(state.lastDaily))state.lastDaily=0}}catch{}
+const store=window.NeonPlayerStore||localStorage;
+let state={tickets:0,lastDaily:0,subscribed:false,taskClaimed1000:false,inventory:[]};try{const x=JSON.parse(store.getItem(KEY)||'null');if(x){state={...state,...x};if(!Number.isSafeInteger(state.tickets)||state.tickets<0)state.tickets=0;if(!Array.isArray(state.inventory))state.inventory=[];if(!Number.isFinite(state.lastDaily))state.lastDaily=0}}catch{}
 let finishSpin=null, leaveSpin=null, selectedGift=null;
 let page='',kind='daily',selectedPaid=null,catalogScroll=0,spinning=false,animation=null,visited=false,taskVisited=false,taskBack='';
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
+const save=()=>{try{store.setItem(KEY,JSON.stringify(state))}catch{}};
 const img=(src,cls='')=>`<img ${cls?`class="${cls}"`:''} src="${src}" alt="">`;
 const btn=(label,action,extra='')=>`<button type="button" class="fc-btn ${extra}" data-fc="${action}">${label}</button>`;
 const header=()=>`<header class="fc-head"><button type="button" class="fc-back" data-fc="back" aria-label="Назад"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Назад</span></button><span class="fc-brand">Neon Case <small>DEMO</small></span></header>`;
@@ -176,7 +177,7 @@ function upgradeRun(){
  // Demo-only inventory, resolve once before playing the animation.
  const indices=upgradeStake.slice().sort((a,b)=>b-a);
  for(const i of indices)state.inventory.splice(i,1);
- const reward=success?{...target,price:Number(target.price)}:null;
+ const reward=success?{...target,price:Number(target.price),gift_id:window.NeonGiftId()}:null;
  if(reward)state.inventory.push(reward);
  save();upgradeResult={success,reward};
  upgradeStake=[];upgradeTarget=null;
@@ -229,7 +230,7 @@ function spin(){if(spinning||page!=='roulette')return;if(kind==='daily'){if(rema
  spinning=true;const line=screen.querySelector('.fc-line');const current=new DOMMatrixReadOnly(getComputedStyle(line).transform).m41;cancelMotion();const items=pool();const previous=Array.from(line.children).map(e=>e.outerHTML);const target=170;const seq=Array.from({length:190},(_,i)=>i===target?prize(result):(previous[i]||prize(items[(i*(kind==='paid'?1:7)+3)%items.length])));line.innerHTML=seq.join('');line.style.transform=`translateX(${current}px)`;
  screen.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.fc!=='back');const skip=screen.querySelector('[data-fc="spin"]');skip.textContent='Пропустить анимацию';skip.dataset.fc='skip';skip.disabled=false;
  // Commit once, before any animation or skip.
- if(kind==='daily')state.lastDaily=Date.now();else if(kind==='tickets')state.tickets-=TICKET_COST;if(result.image)state.inventory.push(result);save();if(!result.image)window.NeonTopup.creditReward(result.price);refresh();
+ if(kind==='daily')state.lastDaily=Date.now();else if(kind==='tickets')state.tickets-=TICKET_COST;if(result.image)state.inventory.push({...result,gift_id:window.NeonGiftId()});save();if(!result.image)window.NeonTopup.creditReward(result.price);refresh();
  // The winner is immutable and is never derived from the current reel frame.
  const end=centerX(target);let completed=false, abandoned=false, revealTimer=null;
  const reveal=()=>{

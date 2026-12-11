@@ -1,0 +1,4 @@
+.bbot/
+__pycache__/
+.env
+.venv-test/

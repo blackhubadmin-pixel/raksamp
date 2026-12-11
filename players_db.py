@@ -1,0 +1,164 @@
+"""Private persistence for Neon Case's simulated v108 economy.
+
+The browser submits its own demo snapshot. These values are NOT financial
+balances and must never be used for real payments or withdrawals.
+"""
+import hashlib
+import os
+import re
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from contextlib import contextmanager
+from flask import jsonify, request
+
+MAX_SAFE = 9007199254740991
+MAX_ITEMS = 3000
+IMAGE = re.compile(r"assets/[A-Za-z0-9_./-]{1,240}\Z")
+VARIANTS = {"": "", "Black": "black", "Onyx Black": "onyx_black"}
+GRADIENTS = {"Black": "radial-gradient(circle, rgb(59, 61, 64), rgb(5, 5, 5))",
+             "Onyx Black": "radial-gradient(circle, rgb(77, 82, 84), rgb(49, 54, 56))"}
+
+class PlayerDB:
+    def __init__(self, path):
+        self.path = path
+
+    @contextmanager
+    def connect(self):
+        path = Path(self.path())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(path, timeout=15)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS players(
+                telegram_id INTEGER PRIMARY KEY,
+                username TEXT,
+                stars INTEGER NOT NULL DEFAULT 0,
+                tickets INTEGER NOT NULL DEFAULT 0,
+                last_daily INTEGER NOT NULL DEFAULT 0,
+                subscribed INTEGER NOT NULL DEFAULT 0,
+                task_claimed INTEGER NOT NULL DEFAULT 0,
+                revision INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                last_seen INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS player_gifts(
+                telegram_id INTEGER NOT NULL REFERENCES players(telegram_id) ON DELETE CASCADE,
+                gift_id TEXT NOT NULL,
+                catalog_id TEXT NOT NULL,
+                image TEXT NOT NULL, name TEXT NOT NULL,
+                variant TEXT NOT NULL, price INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                PRIMARY KEY(telegram_id,gift_id)
+            );
+            CREATE INDEX IF NOT EXISTS player_gifts_position
+                ON player_gifts(telegram_id,position);
+            """)
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def prepare(db, uid, username):
+        if type(uid) is not int or not 0 < uid <= MAX_SAFE:
+            raise ValueError("Invalid Telegram ID")
+        username = username if isinstance(username, str) and re.fullmatch(r"[A-Za-z0-9_]{1,64}", username) else None
+        now = int(time.time())
+        db.execute("""INSERT INTO players(telegram_id,username,created_at,last_seen)
+            VALUES(?,?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET
+            username=excluded.username,last_seen=excluded.last_seen""", (uid,username,now,now))
+
+    def register(self, uid, username):
+        with self.connect() as db:
+            self.prepare(db,uid,username)
+
+    @staticmethod
+    def read(db,uid):
+        p = db.execute("SELECT * FROM players WHERE telegram_id=?", (uid,)).fetchone()
+        gifts = []
+        for row in db.execute("SELECT * FROM player_gifts WHERE telegram_id=? ORDER BY position", (uid,)):
+            g = {k:row[k] for k in ("gift_id","catalog_id","image","name","variant","price")}
+            g["backdrop"] = VARIANTS[g["variant"]]
+            if g["variant"]:
+                g["variantGradient"] = GRADIENTS[g["variant"]]
+            gifts.append(g)
+        return {"telegram_id":uid,"username":p["username"],"revision":p["revision"],
+                "stars":p["stars"],"tickets":p["tickets"],"lastDaily":p["last_daily"],
+                "subscribed":bool(p["subscribed"]),"taskClaimed1000":bool(p["task_claimed"]),
+                "inventory":gifts,"demo":True}
+
+    @staticmethod
+    def validate(data):
+        if not isinstance(data,dict):
+            raise ValueError("Invalid snapshot")
+        def number(key):
+            v = data.get(key)
+            if type(v) is not int or not 0 <= v <= MAX_SAFE:
+                raise ValueError("Invalid "+key)
+            return v
+        rev,stars,tickets,daily = (number(k) for k in ("revision","stars","tickets","lastDaily"))
+        if type(data.get("subscribed")) is not bool or type(data.get("taskClaimed1000")) is not bool:
+            raise ValueError("Invalid flags")
+        items = data.get("inventory")
+        if not isinstance(items,list) or len(items)>MAX_ITEMS:
+            raise ValueError("Invalid inventory")
+        seen=set()
+        gifts=[]
+        for item in items:
+            if not isinstance(item,dict):
+                raise ValueError("Invalid gift")
+            try:
+                gid=str(uuid.UUID(item.get("gift_id","")))
+            except (ValueError,TypeError,AttributeError):
+                raise ValueError("Invalid gift ID") from None
+            image=item.get("image")
+            variant=item.get("variant") or ""
+            name=item.get("name") or "Подарок"
+            price=item.get("price")
+            if (gid in seen or not isinstance(image,str) or not IMAGE.fullmatch(image)
+                or ".." in image.split("/") or "//" in image or not isinstance(variant,str)
+                or variant not in VARIANTS or type(price) is not int or not 0<price<=MAX_SAFE
+                or not isinstance(name,str) or len(name)>160 or any(c in name for c in '<>&"')
+                or any(ord(c)<32 for c in name)):
+                raise ValueError("Invalid gift")
+            seen.add(gid)
+            catalog_id=hashlib.sha256((image.rsplit("/",1)[-1]+"|"+variant).encode()).hexdigest()[:24]
+            gifts.append((gid,catalog_id,image,name,variant,price))
+        return rev,stars,tickets,daily,int(data["subscribed"]),int(data["taskClaimed1000"]),gifts
+
+    def routes(self,app,verify):
+        @app.route("/api/v108/player",methods=["GET","PUT"])
+        def demo_player():
+            try:
+                uid,username=verify(request.headers.get("X-Telegram-Init-Data",""))
+            except (ValueError,KeyError,TypeError,OverflowError):
+                return jsonify(error="Открой Mini App через Telegram"),401
+            if request.method=="PUT":
+                request.max_content_length=2*1024*1024
+                try:
+                    rev,stars,tickets,daily,sub,task,gifts=self.validate(request.get_json(silent=True))
+                except ValueError:
+                    return jsonify(error="Некорректное демо-состояние"),400
+            with self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                self.prepare(db,uid,username)
+                if request.method=="PUT":
+                    current=db.execute("SELECT revision FROM players WHERE telegram_id=?",(uid,)).fetchone()[0]
+                    if current!=rev:
+                        return jsonify(error="Версия состояния изменилась",revision=current),409
+                    db.execute("""UPDATE players SET stars=?,tickets=?,last_daily=?,
+                        subscribed=?,task_claimed=?,revision=revision+1 WHERE telegram_id=?""",
+                        (stars,tickets,daily,sub,task,uid))
+                    db.execute("DELETE FROM player_gifts WHERE telegram_id=?",(uid,))
+                    db.executemany("""INSERT INTO player_gifts
+                        (telegram_id,gift_id,catalog_id,image,name,variant,price,position)
+                        VALUES(?,?,?,?,?,?,?,?)""",[(uid,*g,i) for i,g in enumerate(gifts)])
+                return jsonify(self.read(db,uid))

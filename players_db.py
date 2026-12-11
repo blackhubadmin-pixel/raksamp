@@ -15,6 +15,14 @@ from flask import jsonify, request
 
 MAX_SAFE = 9007199254740991
 MAX_ITEMS = 3000
+MAX_TOPUP = 20_000
+DAY_SECONDS = 86_400
+RESET_UTC = 3 * 3600  # 06:00 Moscow (UTC+3)
+
+def topup_window(now):
+    day = (int(now) - RESET_UTC) // DAY_SECONDS
+    return day, (day + 1) * DAY_SECONDS + RESET_UTC
+
 IMAGE = re.compile(r"assets/[A-Za-z0-9_./-]{1,240}\Z")
 VARIANTS = {"": "", "Black": "black", "Onyx Black": "onyx_black"}
 GRADIENTS = {"Black": "radial-gradient(circle, rgb(59, 61, 64), rgb(5, 5, 5))",
@@ -65,6 +73,13 @@ class PlayerDB:
                 balance_after INTEGER NOT NULL,
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY(admin_id,message_id)
+            );
+            CREATE TABLE IF NOT EXISTS daily_demo_topups(
+                telegram_id INTEGER NOT NULL REFERENCES players(telegram_id),
+                day INTEGER NOT NULL,
+                amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 20000),
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY(telegram_id,day)
             );
             """)
             yield db
@@ -170,7 +185,47 @@ class PlayerDB:
             gifts.append((gid,catalog_id,image,name,variant,price))
         return rev,stars,tickets,daily,int(data["subscribed"]),int(data["taskClaimed1000"]),gifts
 
+    @staticmethod
+    def topup_status(db,uid,now):
+        day,reset=topup_window(now)
+        used=db.execute("SELECT amount FROM daily_demo_topups WHERE telegram_id=? AND day=?", (uid,day)).fetchone()
+        return {"available":used is None,"used":used["amount"] if used else 0,
+                "max_amount":MAX_TOPUP,"reset_at":reset,"server_time":int(now)}
+
     def routes(self,app,verify):
+        @app.route("/api/v108/topup",methods=["GET","POST"])
+        def demo_topup():
+            try:
+                uid,username=verify(request.headers.get("X-Telegram-Init-Data",""))
+            except (ValueError,KeyError,TypeError,OverflowError):
+                return jsonify(error="Открой Mini App через Telegram"),401
+            if request.method=="POST":
+                body=request.get_json(silent=True)
+                if not isinstance(body,dict):
+                    return jsonify(error="Некорректный запрос"),400
+                amount,revision=body.get("amount"),body.get("revision")
+                if type(amount) is not int or not 1<=amount<=MAX_TOPUP or type(revision) is not int or revision<0:
+                    return jsonify(error="От 1 до 20 000 тестовых звёзд"),400
+            with self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                self.prepare(db,uid,username)
+                now=int(time.time())
+                status=self.topup_status(db,uid,now)
+                if request.method=="GET":
+                    return jsonify(status)
+                if not status["available"]:
+                    return jsonify(error="Пополнение уже использовано. Сброс в 06:00 МСК.",**status),429
+                p=db.execute("SELECT stars,revision FROM players WHERE telegram_id=?",(uid,)).fetchone()
+                if p["revision"]!=revision:
+                    return jsonify(error="Баланс изменился. Переоткрой Mini App.",**status),409
+                if p["stars"]>MAX_SAFE-amount:
+                    return jsonify(error="Превышен допустимый баланс",**status),400
+                day,_=topup_window(now)
+                db.execute("INSERT INTO daily_demo_topups(telegram_id,day,amount,created_at) VALUES(?,?,?,?)",(uid,day,amount,now))
+                db.execute("UPDATE players SET stars=stars+?,revision=revision+1 WHERE telegram_id=?",(amount,uid))
+                return jsonify(stars=p["stars"]+amount,revision=revision+1,**self.topup_status(db,uid,now))
+
+
         @app.route("/api/v108/player",methods=["GET","PUT"])
         def demo_player():
             try:

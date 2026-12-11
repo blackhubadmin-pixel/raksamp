@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const D=window.NEON_FREE_DATA,A=D.assets,paid=window.NEON_PAID_CASES||[],star='assets/star.52d3d82d53c4e99522a3.png',channel='https://t.me/dyrkatesta',screen=document.querySelector('#fc-screen'),sheet=document.querySelector('#fc-sheet'),fmt=n=>Number(n).toLocaleString('ru-RU'),KEY='neon-case-free-v9',DAY=86400000,TICKET_COST=10,TASK_REWARD=1000;
 let state={tickets:0,lastDaily:0,subscribed:false,taskClaimed1000:false,inventory:[]};try{const x=JSON.parse(localStorage.getItem(KEY)||'null');if(x){state={...state,...x};if(!Number.isSafeInteger(state.tickets)||state.tickets<0)state.tickets=0;if(!Array.isArray(state.inventory))state.inventory=[];if(!Number.isFinite(state.lastDaily))state.lastDaily=0}}catch{}
-let finishSpin=null, leaveSpin=null;
+let finishSpin=null, leaveSpin=null, selectedGift=null;
 let page='',kind='daily',selectedPaid=null,catalogScroll=0,spinning=false,animation=null,visited=false,taskVisited=false,taskBack='';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
 const img=(src,cls='')=>`<img ${cls?`class="${cls}"`:''} src="${src}" alt="">`;
@@ -23,7 +23,7 @@ const nativeBack=tg&& (tg.initData||(tg.platform&&tg.platform!=='unknown')) && t
 let nativeBackBound=false;
 function syncBack(){
  if(!nativeBack||!nativeBackBound)return;
- const visible=(!screen.hidden&&page!=='paid-list'&&page!=='profile')||sheet.open;
+ const visible=(!screen.hidden&&page!=='paid-list'&&page!=='profile')||(sheet.open&&!sheet.classList.contains('np-gift-sheet'));
  try{if(visible)nativeBack.show();else nativeBack.hide();
  screen.classList.toggle('fc-native-back',visible&&!screen.hidden&&page!=='paid-list');
  }catch(_){screen.classList.remove('fc-native-back')}
@@ -36,7 +36,7 @@ function goBack(){
  else if(page==='tasks'&&taskBack)roulette(taskBack);
  else hide();
 }
-function closeSheet(){if(sheet.open)sheet.close();syncBack()}
+function closeSheet(){if(sheet.open)sheet.close();sheet.classList.remove('np-gift-sheet');selectedGift=null;syncBack()}
 function showSheet(title,body,close=true){closeSheet();sheet.innerHTML=`${close?'<button type="button" class="fc-x" data-fc="dismiss" aria-label="Закрыть">×</button>':''}${title?`<h2>${title}</h2>`:''}${body}`;sheet.showModal();syncBack()}
 function inert(on){for(const s of ['.panel','.header','.bottom'])document.querySelector(s).inert=on}
 function cancelMotion(){if(animation){animation.cancel();animation=null}}
@@ -57,12 +57,43 @@ function profileInventory(gifts){
  if(!gifts.length)return '<div class="np-empty"><p>У вас ничего нет</p><button type="button" class="np-add-empty" aria-disabled="true">'+profilePlus+'Добавить подарок</button></div>';
  const total=gifts.reduce((a,p)=>a+(Number.isFinite(Number(p.price))?Math.max(0,Number(p.price)):0),0);
  const estimate=(total*.0163).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
- return `<div class="np-values" aria-label="Тестовая стоимость подарков"><span>${img(star)}${fmt(total)}</span><span title="Условная демо-оценка, не рыночный курс">${profileGram}${estimate}</span></div><div class="np-grid"><button type="button" class="np-add-card" aria-disabled="true">${profilePlus}<span>Добавить<br>подарок</span></button>${gifts.map(p=>`<div class="np-gift" aria-label="${escapeText(p.name||'Тестовый подарок')}">${img(escapeText(p.image))}${p.variant?`<span class="np-variant ${p.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(p.variant)}</span>`:''}</div>`).join('')}</div>`;
+ return `<div class="np-values" aria-label="Тестовая стоимость подарков"><span>${img(star)}${fmt(total)}</span><span title="Условная демо-оценка, не рыночный курс">${profileGram}${estimate}</span></div><div class="np-grid"><button type="button" class="np-add-card" aria-disabled="true">${profilePlus}<span>Добавить<br>подарок</span></button>${gifts.map(p=>`<button type="button" class="np-gift" data-fc="profile-gift" data-index="${state.inventory.indexOf(p)}" aria-label="${escapeText(giftName(p))}">${img(escapeText(p.image))}${p.variant?`<span class="np-variant ${p.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(p.variant)}</span>`:''}</button>`).join('')}</div>`;
 }
 function profile(){
  const gifts=state.inventory.filter(p=>p&&typeof p.image==='string'&&p.image.startsWith('assets/'));
- base('profile',true,`<div class="np-scroll">${balances()}<section class="np-ref" aria-label="Демонстрационная реферальная статистика"><h2>Приглашай друзей и получай <span>10%</span> от их пополнений!</h2><p>А так же по ${img(A.ticket)} 5 за каждого, но не более 30 в день</p><div class="np-stats"><div><strong>67</strong><small>Приглашено</small></div><div><strong>6,7</strong><small>Заработано</small></div></div><div class="np-ref-actions"><button type="button" aria-disabled="true">Пригласить</button><button type="button" aria-label="Копировать" aria-disabled="true">${profileCopy}</button></div></section><section class="np-inventory"><h2>Ваши подарки${gifts.length?` <span>· ${gifts.length}</span>`:''}</h2>${profileInventory(gifts)}</section></div>`);
+ base('profile',true,`<div class="np-scroll">${balances()}<section class="np-ref" aria-label="Демонстрационная реферальная статистика"><h2>Приглашай друзей и<br>получай <span>10%</span> от их<br>пополнений!</h2><p>А так же по ${img(A.ticket)} 5 за каждого, но не более 30 в день</p><div class="np-stats"><div><strong>67</strong><small>Приглашено</small></div><div><strong>6,7</strong><small>Заработано</small></div></div><div class="np-ref-actions"><button type="button" aria-disabled="true">Пригласить</button><button type="button" aria-label="Копировать" aria-disabled="true">${profileCopy}</button></div></section><section class="np-inventory"><h2>Ваши подарки${gifts.length?` <span>· ${gifts.length}</span>`:''}</h2>${profileInventory(gifts)}</section></div>`);
  screen.append(nav());
+}
+function giftName(p){return window.NEON_WIN_NAMES?.[p.image.split('/').pop()]||p.name||'Подарок'}
+const giftLock='<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10V7a6 6 0 0 1 12 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/><rect x="3" y="9" width="18" height="13" rx="4" fill="currentColor"/><circle cx="12" cy="15" r="2" fill="#626468"/></svg>';
+function openGift(index){
+ if(page!=='profile'||!Number.isSafeInteger(index)||index<0)return;
+ const p=state.inventory[index];
+ if(!p||typeof p.image!=='string'||!p.image.startsWith('assets/'))return;
+ closeSheet();
+ selectedGift={index,item:p};
+ const amount=Number(p.price);
+ const valid=Number.isSafeInteger(amount)&&amount>0;
+ const price=valid?fmt(amount):'0';
+ const estimate=((valid?amount:0)*.0163).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+ sheet.classList.add('np-gift-sheet');
+ sheet.innerHTML=`<button type="button" class="fc-x np-detail-close" data-fc="dismiss" aria-label="Закрыть"><span aria-hidden="true"></span></button><div class="np-detail-art">${img(escapeText(p.image))}</div><h2>${escapeText(giftName(p))}</h2>${p.variant?`<div class="np-detail-variant"><span class="${p.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(p.variant)}</span></div>`:''}<div class="np-detail-values" aria-label="Тестовая стоимость"><span>${img(star)}${price}</span><span title="Условная демо-оценка">${profileGram}${estimate}</span></div><div class="np-detail-actions">${btn('Улучшить','gift-upgrade')}<button type="button" class="fc-btn fc-secondary" data-fc="gift-sell" ${valid?'':'disabled'}>Продать за ${whiteStar}<span>${price}</span></button><button type="button" class="fc-btn fc-secondary np-withdraw" disabled>Вывести <span class="np-lock">${giftLock}Никогда</span></button></div><p class="np-detail-note" hidden role="status"></p>`;
+ sheet.showModal();syncBack();
+}
+function sellGift(){
+ if(page!=='profile'||!sheet.open||!selectedGift)return;
+ const {index,item}=selectedGift;
+ if(state.inventory[index]!==item)return;
+ const amount=Number(item.price),balance=window.NeonTopup.getBalance();
+ if(!Number.isSafeInteger(amount)||amount<=0||!Number.isSafeInteger(balance)||balance>Number.MAX_SAFE_INTEGER-amount)return;
+ const button=sheet.querySelector('[data-fc="gift-sell"]');
+ if(button)button.disabled=true;
+ // Consume the current selection before crediting so repeated clicks cannot duplicate the sale.
+ selectedGift=null;
+ if(!window.NeonTopup.creditReward(amount)){selectedGift={index,item};if(button)button.disabled=false;return}
+ const scroll=screen.querySelector('.np-scroll')?.scrollTop||0;
+ state.inventory.splice(index,1);save();closeSheet();profile();
+ const panel=screen.querySelector('.np-scroll');if(panel)panel.scrollTop=scroll;
 }
 function remaining(){return Math.max(0,state.lastDaily+DAY-Date.now())}
 function clock(ms){let s=Math.ceil(ms/1000);return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':')}
@@ -117,9 +148,9 @@ function escapeText(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;',
 function win(p){if(screen.querySelector('.fc-win'))return;const el=document.createElement('div');el.className='fc-win win-v105'+(p.image?' win-gift':' win-stars');const type=kind==='paid'?selectedPaid.type:'regular';const color=type==='onyx_black'?'#858c90':type==='black'?'#505357':'#326add';el.style.setProperty('--win-ray',color);const name=p.image?(window.NEON_WIN_NAMES?.[p.image.split('/').pop()]||p.name||'Подарок'):fmt(p.price)+' stars';
  el.innerHTML=`<div class="fc-win-inner"><h1>Вы выиграли!</h1><div class="win-art"><div class="fc-rays"></div>${img(p.image||star)}</div><div class="win-info"><h3>${escapeText(name)}</h3>${p.variant?`<span class="win-variant ${p.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(p.variant)}</span>`:''}</div><div class="win-buttons">${p.image?btn('Поделиться <span class="win-x2">X2 шанс</span>','win-share','win-share'):''}${btn('Продолжить','win-close','fc-secondary')}</div></div>`;screen.append(el);const back=screen.querySelector('.fc-back');if(back)back.disabled=false;}
 function open(s){if(spinning)return;if(s==='Кейсы')paidCatalog(true);else if(s==='Бесплатно')list();else if(s==='Задания')taskScreen();else if(s==='Профиль')profile()}
-function click(e){const b=e.target.closest('[data-fc]');if(!b||b.disabled)return;if(b.dataset.fc==='back'){goBack();return}if(b.dataset.fc==='skip'){finishSpin?.();return}if(spinning)return;switch(b.dataset.fc){case 'dismiss':closeSheet();break;case 'daily':case 'tickets':roulette(b.dataset.fc);break;case 'paid-case':{const c=paid[Number(b.dataset.index)];if(!c)return;catalogScroll=screen.querySelector('.pc-scroll').scrollTop;selectedPaid=c;roulette('paid');break}case 'prizes':showSheet('Возможные призы',`<div class="fc-prizegrid">${pool().map(prize).join('')}</div>${btn('Закрыть','dismiss','fc-secondary')}`);break;case 'settings':showSheet('Настройки',btn('Закрыть','dismiss','fc-secondary'));break;case 'spin':spin();break;case 'visit':visited=true;openChannel();break;case 'condition-done':if(!visited){sheet.querySelector('p').textContent='Сначала откройте канал и вернитесь сюда.';return}state.subscribed=true;save();closeSheet();break;case 'need':need();break;case 'tasks':taskScreen(page==='roulette'?kind:'');break;case 'task-start':taskVisited=false;showSheet('Подпишитесь на канал',`<p>Откройте @dyrkatesta и вернитесь за тестовыми билетами.</p><button class="fc-condition" data-fc="task-visit">${img(A.robot)}<span><b>@dyrkatesta</b><small>Telegram</small></span><span class="fc-arr">›</span></button>${btn('Готово','task-done')}<p style="font-size:11px;margin:10px 0 0">Тестовое подтверждение · ${TASK_REWARD} билетов</p>`);break;case 'task-visit':taskVisited=true;openChannel();break;case 'task-done':if(!taskVisited){sheet.querySelector('p').textContent='Сначала откройте канал.';return}if(!state.taskClaimed1000){state.taskClaimed1000=true;state.tickets+=TASK_REWARD;save()}taskScreen(taskBack);break;case 'win-share':showSheet('Демо-режим','<p>В тестовом режиме публикация отключена, шанс выпадения не меняется.</p>'+btn('Закрыть','dismiss','fc-secondary'));break;case 'win-close':roulette(kind);break;case 'topup':hide();window.NeonTopup.open();break;case 'nav':{const s=b.dataset.section;if(s==='Задания'){if(page!=='tasks')taskScreen();}else if(s==='Профиль'){if(page!=='profile')profile();}else{hide();document.querySelector(`.bottom [data-section="${s}"]`)?.click();}break}case 'contests':hide();document.querySelector('.bottom [data-section="Конкурсы"]')?.click();break}}
+function click(e){const b=e.target.closest('[data-fc]');if(!b||b.disabled)return;if(b.dataset.fc==='back'){goBack();return}if(b.dataset.fc==='skip'){finishSpin?.();return}if(spinning)return;switch(b.dataset.fc){case 'dismiss':closeSheet();break;case 'profile-gift':openGift(Number(b.dataset.index));break;case 'gift-sell':sellGift();break;case 'gift-upgrade':{const note=sheet.querySelector('.np-detail-note');if(note){note.textContent='Апгрейд появится позже';note.hidden=false}break}case 'daily':case 'tickets':roulette(b.dataset.fc);break;case 'paid-case':{const c=paid[Number(b.dataset.index)];if(!c)return;catalogScroll=screen.querySelector('.pc-scroll').scrollTop;selectedPaid=c;roulette('paid');break}case 'prizes':showSheet('Возможные призы',`<div class="fc-prizegrid">${pool().map(prize).join('')}</div>${btn('Закрыть','dismiss','fc-secondary')}`);break;case 'settings':showSheet('Настройки',btn('Закрыть','dismiss','fc-secondary'));break;case 'spin':spin();break;case 'visit':visited=true;openChannel();break;case 'condition-done':if(!visited){sheet.querySelector('p').textContent='Сначала откройте канал и вернитесь сюда.';return}state.subscribed=true;save();closeSheet();break;case 'need':need();break;case 'tasks':taskScreen(page==='roulette'?kind:'');break;case 'task-start':taskVisited=false;showSheet('Подпишитесь на канал',`<p>Откройте @dyrkatesta и вернитесь за тестовыми билетами.</p><button class="fc-condition" data-fc="task-visit">${img(A.robot)}<span><b>@dyrkatesta</b><small>Telegram</small></span><span class="fc-arr">›</span></button>${btn('Готово','task-done')}<p style="font-size:11px;margin:10px 0 0">Тестовое подтверждение · ${TASK_REWARD} билетов</p>`);break;case 'task-visit':taskVisited=true;openChannel();break;case 'task-done':if(!taskVisited){sheet.querySelector('p').textContent='Сначала откройте канал.';return}if(!state.taskClaimed1000){state.taskClaimed1000=true;state.tickets+=TASK_REWARD;save()}taskScreen(taskBack);break;case 'win-share':showSheet('Демо-режим','<p>В тестовом режиме публикация отключена, шанс выпадения не меняется.</p>'+btn('Закрыть','dismiss','fc-secondary'));break;case 'win-close':roulette(kind);break;case 'topup':hide();window.NeonTopup.open();break;case 'nav':{const s=b.dataset.section;if(s==='Задания'){if(page!=='tasks')taskScreen();}else if(s==='Профиль'){if(page!=='profile')profile();}else{hide();document.querySelector(`.bottom [data-section="${s}"]`)?.click();}break}case 'contests':hide();document.querySelector('.bottom [data-section="Конкурсы"]')?.click();break}}
 screen.addEventListener('click',click);sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet()}click(e)});window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open&&!screen.hidden){e.preventDefault();goBack()}});
-sheet.addEventListener('close',syncBack);
+sheet.addEventListener('close',()=>{if(!sheet.open){sheet.classList.remove('np-gift-sheet');selectedGift=null}syncBack()});
 if(nativeBack){try{nativeBack.onClick(goBack);nativeBackBound=true;syncBack()}catch(_){}}
 setInterval(refresh,500);window.NeonFree={open};
 })();

@@ -23,7 +23,7 @@ const nativeBack=tg&& (tg.initData||(tg.platform&&tg.platform!=='unknown')) && t
 let nativeBackBound=false;
 function syncBack(){
  if(!nativeBack||!nativeBackBound)return;
- const visible=(!screen.hidden&&page!=='paid-list')||sheet.open;
+ const visible=(!screen.hidden&&page!=='paid-list'&&page!=='profile')||sheet.open;
  try{if(visible)nativeBack.show();else nativeBack.hide();
  screen.classList.toggle('fc-native-back',visible&&!screen.hidden&&page!=='paid-list');
  }catch(_){screen.classList.remove('fc-native-back')}
@@ -40,9 +40,9 @@ function closeSheet(){if(sheet.open)sheet.close();syncBack()}
 function showSheet(title,body,close=true){closeSheet();sheet.innerHTML=`${close?'<button type="button" class="fc-x" data-fc="dismiss" aria-label="Закрыть">×</button>':''}${title?`<h2>${title}</h2>`:''}${body}`;sheet.showModal();syncBack()}
 function inert(on){for(const s of ['.panel','.header','.bottom'])document.querySelector(s).inert=on}
 function cancelMotion(){if(animation){animation.cancel();animation=null}}
-function hide(){if(spinning)return;cancelMotion();closeSheet();screen.hidden=true;screen.classList.remove('pc-catalog-mode');screen.innerHTML='';page='';inert(false);syncBack()}
+function hide(){if(spinning)return;cancelMotion();closeSheet();screen.hidden=true;screen.classList.remove('pc-catalog-mode','fc-profile-mode');screen.innerHTML='';page='';inert(false);syncBack()}
 function list(){hide();showSheet('Бесплатно',`<button class="fc-banner" data-fc="contests">${img(A['999karat'])}<span><b>Получайте подарки за участие!</b><small>Розыгрыши — скоро</small></span><span>›</span></button><div class="fc-casegrid">${['daily','tickets'].map(k=>`<button class="fc-casecard" data-fc="${k}">${img(A[k])}<span class="fc-caseinfo">${k==='daily'?'Daily':'Tickets'}<span ${k==='tickets'?'class="fc-ticket-price"':''}>${img(k==='daily'?star:A.ticket)}${k==='daily'?'0':'10'}</span></span></button>`).join('')}</div>`)}
-function base(p,neutral,html){cancelMotion();closeSheet();page=p;screen.classList.toggle('fc-neutral',neutral);screen.classList.toggle('pc-catalog-mode',p==='paid-list');screen.classList.remove('pc-paid');screen.style.removeProperty('--pc-bg');screen.hidden=false;screen.innerHTML=header()+html;inert(true);syncBack()}
+function base(p,neutral,html){cancelMotion();closeSheet();page=p;screen.classList.toggle('fc-neutral',neutral);screen.classList.toggle('pc-catalog-mode',p==='paid-list');screen.classList.toggle('fc-profile-mode',p==='profile');screen.classList.remove('pc-paid');screen.style.removeProperty('--pc-bg');screen.hidden=false;screen.innerHTML=header()+html;inert(true);syncBack()}
 function paidCatalog(reset=false){
  if(reset)catalogScroll=0;selectedPaid=null;kind='paid';
  base('paid-list',true,`<section class="pc-sheet" role="dialog" aria-modal="true" aria-labelledby="pc-heading"><div class="pc-sheet-head"><h2 id="pc-heading">Кейсы</h2><button class="pc-close" type="button" data-fc="back" aria-label="Закрыть"><span aria-hidden="true"></span></button></div><div class="pc-scroll"><div class="pc-catalog">${paid.map((c,i)=>`<button type="button" class="pc-card" data-fc="paid-case" data-index="${i}" aria-label="${c.name}, ${c.price} тестовых звёзд"><div class="pc-art">${img(c.image)}${c.tags.length?`<div class="pc-tags">${c.tags.map(t=>`<span class="${t==='Black'?'pc-black':t==='Onyx'?'pc-onyx':'pc-new'}">${t}</span>`).join('')}</div>`:''}</div><div class="pc-meta"><h3>${c.name}</h3><span class="pc-cost">${img(star)}<span>${fmt(c.price)}</span></span></div></button>`).join('')}</div></div></section>`);
@@ -50,7 +50,20 @@ function paidCatalog(reset=false){
 }
 function nav(){let nav=document.querySelector('.bottom').cloneNode(true);nav.removeAttribute('inert');nav.inert=false;nav.className='fc-tasknav';nav.querySelectorAll('.tab').forEach(b=>{b.classList.toggle('active',b.dataset.section===(page==='tasks'?'Задания':'Профиль'));b.removeAttribute('aria-current');if(b.classList.contains('active'))b.setAttribute('aria-current','page');b.dataset.fc='nav';});return nav}
 function taskScreen(back=''){taskBack=back;base('tasks',true,balances()+`<div class="fc-scroll"><h2>Задания</h2><p>Зарабатывайте билеты, выполняя несложные задания. Эти билеты можно использовать для открытия бесплатного кейса.</p><div class="fc-task">${img(A.robot)}<div class="fc-task-info">Подпишитесь на наш канал<small>${img(A.ticket)} ${TASK_REWARD}</small></div><button class="fc-btn" data-fc="task-start" ${state.taskClaimed1000?'disabled':''}>${state.taskClaimed1000?'✓ Готово':'Начать'}</button></div><p style="font-size:11px">Тестовое задание · @dyrkatesta</p></div>`);screen.append(nav())}
-function profile(){base('profile',true,balances()+`<div class="fc-scroll"><h2>Профиль</h2><p>Тестовый инвентарь</p>${state.inventory.length?`<div class="fc-prizegrid">${state.inventory.map(prize).join('')}</div>`:'<p>Здесь будут ваши подарки.</p>'}</div>`);screen.append(nav())}
+const profilePlus='<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.75" fill="currentColor"/><path d="M8 12h8m-4-4v8" stroke="#626468" stroke-width="1.5" stroke-linecap="round"/></svg>';
+const profileCopy='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4.5" y="2.5" width="12.5" height="15.5" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M19.5 8v10a3.5 3.5 0 0 1-3.5 3.5H10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const profileGram='<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#30a8e8"/><path d="m6 9 3-3h6l3 3-6 8z" fill="#fff"/><path d="m9 9 3 4 3-4" fill="none" stroke="#30a8e8" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+function profileInventory(gifts){
+ if(!gifts.length)return '<div class="np-empty"><p>У вас ничего нет</p><button type="button" class="np-add-empty" aria-disabled="true">'+profilePlus+'Добавить подарок</button></div>';
+ const total=gifts.reduce((a,p)=>a+(Number.isFinite(Number(p.price))?Math.max(0,Number(p.price)):0),0);
+ const estimate=(total*.0163).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+ return `<div class="np-values" aria-label="Тестовая стоимость подарков"><span>${img(star)}${fmt(total)}</span><span title="Условная демо-оценка, не рыночный курс">${profileGram}${estimate}</span></div><div class="np-grid"><button type="button" class="np-add-card" aria-disabled="true">${profilePlus}<span>Добавить<br>подарок</span></button>${gifts.map(p=>`<div class="np-gift" aria-label="${escapeText(p.name||'Тестовый подарок')}">${img(escapeText(p.image))}${p.variant?`<span class="np-variant ${p.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(p.variant)}</span>`:''}</div>`).join('')}</div>`;
+}
+function profile(){
+ const gifts=state.inventory.filter(p=>p&&typeof p.image==='string'&&p.image.startsWith('assets/'));
+ base('profile',true,`<div class="np-scroll">${balances()}<section class="np-ref" aria-label="Демонстрационная реферальная статистика"><h2>Приглашай друзей и получай <span>10%</span> от их пополнений!</h2><p>А так же по ${img(A.ticket)} 5 за каждого, но не более 30 в день</p><div class="np-stats"><div><strong>67</strong><small>Приглашено</small></div><div><strong>6,7</strong><small>Заработано</small></div></div><div class="np-ref-actions"><button type="button" aria-disabled="true">Пригласить</button><button type="button" aria-label="Копировать" aria-disabled="true">${profileCopy}</button></div></section><section class="np-inventory"><h2>Ваши подарки${gifts.length?` <span>· ${gifts.length}</span>`:''}</h2>${profileInventory(gifts)}</section></div>`);
+ screen.append(nav());
+}
 function remaining(){return Math.max(0,state.lastDaily+DAY-Date.now())}
 function clock(ms){let s=Math.ceil(ms/1000);return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':')}
 function refresh(){screen.querySelectorAll('[data-fc-stars]').forEach(e=>e.textContent=fmt(window.NeonTopup.getBalance()));screen.querySelectorAll('[data-fc-tickets]').forEach(e=>e.textContent=fmt(state.tickets));let b=screen.querySelector('[data-fc="spin"]');if(b&&!spinning){let wait=kind==='daily'?remaining():0;b.disabled=wait>0;b.innerHTML=wait?`Через ${clock(wait)}`:spinLabel();}}

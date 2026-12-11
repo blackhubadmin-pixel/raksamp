@@ -32,8 +32,7 @@ function goBack(){
  if(sheet.open){closeSheet();return}
  if(screen.hidden)return;
  if(spinning){if(!leaveSpin)return;leaveSpin()}
- if(page==='roulette'&&kind==='paid')paidCatalog();
- else if(page==='roulette')list();
+ if(page==='roulette')hide();
  else if(page==='tasks'&&taskBack)roulette(taskBack);
  else hide();
 }

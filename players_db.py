@@ -4,6 +4,7 @@ The browser submits its own demo snapshot. These values are NOT financial
 balances and must never be used for real payments or withdrawals.
 """
 import hashlib
+import logging
 import os
 import re
 import sqlite3
@@ -40,6 +41,7 @@ class PlayerDB:
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA busy_timeout=15000")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
             CREATE TABLE IF NOT EXISTS players(
@@ -81,7 +83,18 @@ class PlayerDB:
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY(telegram_id,day)
             );
+            CREATE TABLE IF NOT EXISTS player_migrations(
+                name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL
+            );
             """)
+            # One-time reset requested by the owner; preserve balance, tickets and grants.
+            db.execute("BEGIN IMMEDIATE")
+            marker=db.execute("INSERT OR IGNORE INTO player_migrations(name,applied_at) VALUES(?,?)",
+                              ("reset_pre_v110_gifts",int(time.time())))
+            if marker.rowcount:
+                db.execute("DELETE FROM player_gifts")
+                db.execute("UPDATE players SET revision=revision+1")
+            db.commit()
             yield db
             db.commit()
         except BaseException:
@@ -195,6 +208,15 @@ class PlayerDB:
                 "max_amount":MAX_TOPUP,"reset_at":reset,"server_time":int(now)}
 
     def routes(self,app,verify):
+        @app.errorhandler(sqlite3.Error)
+        def database_error(error):
+            logging.getLogger("neon-case").exception("SQLite operation failed")
+            return jsonify(error="Ошибка SQLite на сервере. Проверь журнал BotHost.",code="sqlite_error"),503
+
+        @app.errorhandler(413)
+        def request_too_large(error):
+            return jsonify(error="Размер запроса превышает лимит сервера.",code="request_too_large"),413
+
         @app.route("/api/v108/topup",methods=["GET","POST"])
         def demo_topup():
             try:
@@ -237,7 +259,9 @@ class PlayerDB:
             except (ValueError,KeyError,TypeError,OverflowError):
                 return jsonify(error="Открой Mini App через Telegram"),401
             if request.method=="PUT":
-                request.max_content_length=2*1024*1024
+                if request.headers.get("X-Neon-Storage-Version") != "110":
+                    return jsonify(error="Устаревшая версия приложения. Переоткрой Mini App.",code="old_client"),409
+                # The app-wide limit is set before reading the body in main.py.
                 try:
                     rev,stars,tickets,daily,sub,task,gifts=self.validate(request.get_json(silent=True))
                 except ValueError:

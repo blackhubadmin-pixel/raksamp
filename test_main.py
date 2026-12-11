@@ -87,3 +87,40 @@ class Tests(unittest.TestCase):
         data={"revision":0,"stars":-1,"tickets":0,"lastDaily":0,"subscribed":False,"taskClaimed1000":False,"inventory":[]}
         self.assertEqual(self.c.put(url,json=data,headers=signed(20)).status_code,400)
         self.assertEqual(self.c.get(url,headers=signed(20)).json["stars"],0)
+
+
+    def test_gstars_private_admin_only_and_replay(self):
+        from admin_commands import handle_admin_command, ADMIN_ID
+        url="/api/v108/player"
+        self.c.get(url,headers=signed(55))
+        def message(text, sender=ADMIN_ID, chat_type="private", mid=1):
+            return {"text":text,"from":{"id":sender},"chat":{"id":sender,"type":chat_type},"message_id":mid}
+        for msg in [message("/gstars 55 100",sender=56),message("/gstars 55 100",chat_type="group"),
+                    {**message("/gstars 55 100"),"chat":{"id":56,"type":"private"}}]:
+            self.assertEqual(handle_admin_command(msg,main.players),(True,None))
+        self.assertEqual(handle_admin_command(message("/start"),main.players),(False,None))
+        for bad in ["0","-1","2100000001","1.5","1e9"]:
+            self.assertIn("Использование",handle_admin_command(message("/gstars 55 "+bad),main.players)[1])
+        self.assertIn("не найден",handle_admin_command(message("/gstars 999999 100"),main.players)[1])
+        self.assertEqual(self.c.get(url,headers=signed(55)).json["stars"],0)
+        a=handle_admin_command(message("/gstars 55 2100000000"),main.players)
+        self.assertIn("Начислено",a[1])
+        b=handle_admin_command(message("/gstars 55 2100000000"),main.players)
+        self.assertIn("Уже начислено",b[1])
+        self.assertIn("уже обработана",handle_admin_command(message("/gstars 55 1"),main.players)[1])
+        state=self.c.get(url,headers=signed(55)).json
+        self.assertEqual(state["stars"],2100000000)
+        self.assertEqual(state["revision"],1)
+        self.assertEqual(self.c.get(url,headers=signed(56)).json["stars"],0)
+        old={"revision":0,"stars":0,"tickets":0,"lastDaily":0,"subscribed":False,"taskClaimed1000":False,"inventory":[]}
+        self.assertEqual(self.c.put(url,json=old,headers=signed(55)).status_code,409)
+        self.assertEqual(self.c.get(url,headers=signed(55)).json["stars"],2100000000)
+        with main.players.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_star_grants").fetchone()[0],1)
+
+    def test_gstars_reject_balance_overflow(self):
+        from admin_commands import ADMIN_ID
+        main.players.register(55,None)
+        with main.players.connect() as db:
+            db.execute("UPDATE players SET stars=? WHERE telegram_id=55",(9007199254740991,))
+        self.assertEqual(main.players.grant_stars(ADMIN_ID,2,55,1),{"status":"overflow"})

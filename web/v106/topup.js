@@ -2,8 +2,9 @@
 const screen=document.querySelector('#topup-screen'),scroll=screen.querySelector('.tu-scroll'),methods=[...screen.querySelectorAll('.tu-method')],money=screen.querySelector('.tu-money'),giftPanel=screen.querySelector('.tu-gifts'),grid=screen.querySelector('.tu-grid'),input=screen.querySelector('input'),sizer=screen.querySelector('.tu-number span'),number=screen.querySelector('.tu-number'),submit=screen.querySelector('.tu-submit'),modal=screen.querySelector('.tu-modal'),star='assets/star.52d3d82d53c4e99522a3.png',fmt=new Intl.NumberFormat('ru-RU'),key='neon-case-test-balance-v7';
 const MAX_TOPUP=50000;
 let mode=0,amount=200,balance=0,pending=null,opened=false,returnFocus=null;
-try{const saved=Number(localStorage.getItem(key));if(Number.isSafeInteger(saved)&&saved>=0)balance=saved}catch{}
-function updateBalance(){const b=document.querySelector('.balance');b.querySelector('span:not(.topup)').textContent=fmt.format(balance);b.setAttribute('aria-label',`Тестовый баланс: ${fmt.format(balance)} звёзд. Пополнить тестовый баланс`);try{localStorage.setItem(key,String(balance))}catch{}}
+const store=window.NeonPlayerStore||localStorage;
+try{const saved=Number(store.getItem(key));if(Number.isSafeInteger(saved)&&saved>=0)balance=saved}catch{}
+function updateBalance(){const b=document.querySelector('.balance');b.querySelector('span:not(.topup)').textContent=fmt.format(balance);b.setAttribute('aria-label',`Тестовый баланс: ${fmt.format(balance)} звёзд. Пополнить тестовый баланс`);try{store.setItem(key,String(balance))}catch{}}
 function setAmount(raw,format=false){const digits=String(raw).replace(/\D/g,'');const parsed=Number(digits)||0;amount=Math.min(MAX_TOPUP,parsed);const text=format||parsed>MAX_TOPUP?String(amount):digits;input.value=text;sizer.textContent=text||'0';const len=(text||'0').length;number.style.setProperty('--tu-number-size',`${Math.min(72, (scroll.clientWidth-32-76)/(Math.max(len,1)*.65))}px`);updateSubmit()}
 function updateSubmit(){let text='Пополнить';if(mode===0)text+=` ${fmtMoney(amount*.0172)} GRAM`;if(mode===3||mode===4)text+=` ${fmtMoney(amount*.013)}$`;submit.textContent=text;submit.disabled=amount<=0||mode===2;submit.title='Тестовое пополнение, без оплаты. Максимум 50 000 звёзд за операцию'}
 function fmtMoney(v){return v.toLocaleString('ru-RU',{maximumFractionDigits:2})}

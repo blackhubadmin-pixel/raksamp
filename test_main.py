@@ -124,3 +124,33 @@ class Tests(unittest.TestCase):
         with main.players.connect() as db:
             db.execute("UPDATE players SET stars=? WHERE telegram_id=55",(9007199254740991,))
         self.assertEqual(main.players.grant_stars(ADMIN_ID,2,55,1),{"status":"overflow"})
+
+
+    def test_daily_topup_limit_and_moscow_reset(self):
+        from players_db import topup_window
+        from datetime import datetime, timezone
+        reset = int(datetime(2026,12,11,3,0,tzinfo=timezone.utc).timestamp())
+        self.assertEqual(topup_window(reset-1)[1],reset)
+        self.assertEqual(topup_window(reset)[1],reset+86400)
+        url="/api/v108/topup"
+        self.assertEqual(self.c.get(url).status_code,401)
+        with patch("players_db.time.time",return_value=reset-1):
+            h=signed(81)
+            self.assertTrue(self.c.get(url,headers=h).json["available"])
+            for bad in [0,-1,20001,True,1.5]:
+                self.assertEqual(self.c.post(url,json={"amount":bad,"revision":0},headers=h).status_code,400)
+            first=self.c.post(url,json={"amount":1000,"revision":0},headers=h)
+            self.assertEqual(first.status_code,200)
+            self.assertEqual(first.json["stars"],1000)
+            self.assertEqual(first.json["reset_at"],reset)
+            self.assertEqual(self.c.post(url,json={"amount":1,"revision":1},headers=h).status_code,429)
+            self.assertTrue(self.c.get(url,headers=signed(82)).json["available"])
+        with patch("players_db.time.time",return_value=reset):
+            h=signed(81)
+            self.assertTrue(self.c.get(url,headers=h).json["available"])
+            self.assertEqual(self.c.post(url,json={"amount":20000,"revision":0},headers=h).status_code,409)
+            second=self.c.post(url,json={"amount":20000,"revision":1},headers=h)
+            self.assertEqual(second.status_code,200)
+            self.assertEqual(second.json["stars"],21000)
+            self.assertEqual(second.json["revision"],2)
+            self.assertFalse(second.json["available"])

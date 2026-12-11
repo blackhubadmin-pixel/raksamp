@@ -50,13 +50,29 @@ function pick(){// Local demo odds tuned for testing.
  const giftChance=kind==='tickets'?0.78:0.10;
  const group=Math.random()<giftChance?gifts:stars;
  return group[Math.floor(Math.random()*group.length)]}
-function spin(){if(spinning||page!=='roulette')return;if(kind==='daily'){if(remaining()>0)return;if(!state.subscribed){conditions();return}}else if(kind==='tickets'&&state.tickets<TICKET_COST){need();return}else if(kind==='paid'&&window.NeonTopup.getBalance()<selectedPaid.price){showSheet('Недостаточно звёзд',`<p>Для открытия ${selectedPaid.name} нужно ${fmt(selectedPaid.price)} тестовых звёзд.</p>${btn('Пополнить тестовый баланс','topup')}`);return}const result=pick();if(kind==='paid'&&!window.NeonTopup.debitTest(selectedPaid.price))return;
+function spin(){if(spinning||page!=='roulette')return;if(kind==='daily'){if(remaining()>0)return;if(!state.subscribed){conditions();return}}else if(kind==='tickets'&&state.tickets<TICKET_COST){need();return}else if(kind==='paid'&&window.NeonTopup.getBalance()<selectedPaid.price){showSheet('Недостаточно звёзд',`<p>Для открытия ${selectedPaid.name} нужно ${fmt(selectedPaid.price)} тестовых звёзд.</p>${btn('Пополнить тестовый баланс','topup')}`);return}const chosen=pick();if(!chosen)return;const result=Object.freeze({...chosen});if(kind==='paid'&&!window.NeonTopup.debitTest(selectedPaid.price))return;
  spinning=true;const line=screen.querySelector('.fc-line');const current=new DOMMatrixReadOnly(getComputedStyle(line).transform).m41;cancelMotion();const items=pool();const previous=Array.from(line.children).map(e=>e.outerHTML);const target=170;const seq=Array.from({length:190},(_,i)=>i===target?prize(result):(previous[i]||prize(items[(i*(kind==='paid'?1:7)+3)%items.length])));line.innerHTML=seq.join('');line.style.transform=`translateX(${current}px)`;
  screen.querySelectorAll('button').forEach(b=>b.disabled=true);const skip=screen.querySelector('[data-fc="spin"]');skip.textContent='Пропустить анимацию';skip.dataset.fc='skip';skip.disabled=false;
  // Commit once, before any animation or skip.
  if(kind==='daily')state.lastDaily=Date.now();else if(kind==='tickets')state.tickets-=TICKET_COST;if(result.image)state.inventory.push(result);save();if(!result.image)window.NeonTopup.creditReward(result.price);refresh();
- const end=centerX(target);let completed=false;finishSpin=()=>{if(completed)return;completed=true;finishSpin=null;cancelMotion();line.style.transform=`translateX(${end}px)`;skip.disabled=true;setTimeout(()=>{spinning=false;win(result)},180)};
- animation=line.animate([{transform:`translateX(${current}px)`},{transform:`translateX(${end}px)`}],{duration:4000,easing:'cubic-bezier(0.33, 1, 0.68, 1)',fill:'forwards'});animation.finished.then(()=>finishSpin?.()).catch(()=>{});
+ // The winner is immutable and is never derived from the current reel frame.
+ const end=centerX(target);let completed=false;
+ const reveal=()=>{spinning=false;win(result)};
+ const complete=(skipped=false)=>{
+   if(completed)return;
+   completed=true;finishSpin=null;skip.disabled=true;
+   // Set the final position before cancellation so the idle frame cannot flash.
+   line.style.transform=`translateX(${end}px)`;
+   cancelMotion();
+   if(skipped){reveal();return}
+   setTimeout(reveal,180);
+ };
+ finishSpin=()=>complete(true);
+ try{
+   const run=line.animate([{transform:`translateX(${current}px)`},{transform:`translateX(${end}px)`}],{duration:4000,easing:'cubic-bezier(0.33, 1, 0.68, 1)',fill:'forwards'});
+   animation=run;
+   run.finished.then(()=>complete(false)).catch(()=>{if(!completed)complete(true)});
+ }catch(_){complete(true)}
 }
 function escapeText(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function win(p){if(screen.querySelector('.fc-win'))return;const el=document.createElement('div');el.className='fc-win win-v105'+(p.image?' win-gift':' win-stars');const type=kind==='paid'?selectedPaid.type:'regular';const color=type==='onyx_black'?'#858c90':type==='black'?'#505357':'#326add';el.style.setProperty('--win-ray',color);const name=p.image?(window.NEON_WIN_NAMES?.[p.image.split('/').pop()]||p.name||'Подарок'):fmt(p.price)+' stars';

@@ -189,7 +189,9 @@ class PlayerDB:
     def topup_status(db,uid,now):
         day,reset=topup_window(now)
         used=db.execute("SELECT amount FROM daily_demo_topups WHERE telegram_id=? AND day=?", (uid,day)).fetchone()
-        return {"available":used is None,"used":used["amount"] if used else 0,
+        spent=used["amount"] if used else 0
+        remaining=max(0,MAX_TOPUP-spent)
+        return {"available":remaining>0,"used":spent,"remaining":remaining,
                 "max_amount":MAX_TOPUP,"reset_at":reset,"server_time":int(now)}
 
     def routes(self,app,verify):
@@ -213,15 +215,17 @@ class PlayerDB:
                 status=self.topup_status(db,uid,now)
                 if request.method=="GET":
                     return jsonify(status)
-                if not status["available"]:
-                    return jsonify(error="Пополнение уже использовано. Сброс в 06:00 МСК.",**status),429
+                if amount>status["remaining"]:
+                    return jsonify(error="Суточный лимит: осталось %s звёзд. Сброс в 06:00 МСК." % status["remaining"],**status),429
                 p=db.execute("SELECT stars,revision FROM players WHERE telegram_id=?",(uid,)).fetchone()
                 if p["revision"]!=revision:
                     return jsonify(error="Баланс изменился. Переоткрой Mini App.",**status),409
                 if p["stars"]>MAX_SAFE-amount:
                     return jsonify(error="Превышен допустимый баланс",**status),400
                 day,_=topup_window(now)
-                db.execute("INSERT INTO daily_demo_topups(telegram_id,day,amount,created_at) VALUES(?,?,?,?)",(uid,day,amount,now))
+                db.execute("""INSERT INTO daily_demo_topups(telegram_id,day,amount,created_at)
+                    VALUES(?,?,?,?) ON CONFLICT(telegram_id,day) DO UPDATE SET
+                    amount=daily_demo_topups.amount+excluded.amount""",(uid,day,amount,now))
                 db.execute("UPDATE players SET stars=stars+?,revision=revision+1 WHERE telegram_id=?",(amount,uid))
                 return jsonify(stars=p["stars"]+amount,revision=revision+1,**self.topup_status(db,uid,now))
 

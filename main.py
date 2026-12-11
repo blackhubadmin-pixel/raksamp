@@ -152,7 +152,7 @@ def health():
 
 @app.get("/api/catalog")
 def catalog():
-    return jsonify(cases=CATALOG, gifts=GIFTS, demo=True, odds="Равные шансы в демонстрации")
+    return jsonify(cases=CATALOG, gifts=GIFTS, demo=True, odds="Plush Pepe: 0,00001% за открытие; остальные призы делят оставшуюся вероятность")
 
 
 @app.get("/api/state")
@@ -192,7 +192,10 @@ def open_case():
         cur = db.execute("UPDATE users SET balance=balance-? WHERE id=? AND balance>=?", (case["price"],uid,case["price"]))
         if cur.rowcount != 1:
             return jsonify(error="Недостаточно условных очков"), 409
-        prize = secrets.choice(demo_pool(case))
+        pool = demo_pool(case)
+        rare = [p for p in pool if p.get("slug") == "plushpepe"]
+        normal = [p for p in pool if p.get("slug") != "plushpepe"]
+        prize = secrets.choice(rare if rare and (not normal or secrets.randbelow(10_000_000) == 0) else normal)
         db.execute("INSERT INTO collection(uid,case_id,item,created,request_id) VALUES(?,?,?,?,?)",
                    (uid,case["id"],json.dumps(prize,ensure_ascii=False),int(time.time()),rid))
         return jsonify(prize=prize,state=state(db,uid))

@@ -57,6 +57,15 @@ class PlayerDB:
             );
             CREATE INDEX IF NOT EXISTS player_gifts_position
                 ON player_gifts(telegram_id,position);
+            CREATE TABLE IF NOT EXISTS admin_star_grants(
+                admin_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                telegram_id INTEGER NOT NULL REFERENCES players(telegram_id),
+                amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 2100000000),
+                balance_after INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY(admin_id,message_id)
+            );
             """)
             yield db
             db.commit()
@@ -79,6 +88,33 @@ class PlayerDB:
     def register(self, uid, username):
         with self.connect() as db:
             self.prepare(db,uid,username)
+
+    def grant_stars(self, admin_id, message_id, uid, amount):
+        # This method is called only after checking the Telegram sender.
+        if type(amount) is not int or not 1 <= amount <= 2_100_000_000:
+            raise ValueError("Invalid grant amount")
+        if any(type(v) is not int or not 0 < v <= MAX_SAFE for v in (admin_id,message_id,uid)):
+            raise ValueError("Invalid grant identity")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT telegram_id,amount,balance_after FROM admin_star_grants WHERE admin_id=? AND message_id=?",
+                (admin_id,message_id)).fetchone()
+            if existing:
+                if existing["telegram_id"] != uid or existing["amount"] != amount:
+                    return {"status":"conflict"}
+                return {"status":"duplicate","balance":existing["balance_after"]}
+            player = db.execute("SELECT stars FROM players WHERE telegram_id=?", (uid,)).fetchone()
+            if not player:
+                return {"status":"missing"}
+            balance = player["stars"] + amount
+            if balance > MAX_SAFE:
+                return {"status":"overflow"}
+            db.execute("UPDATE players SET stars=?,revision=revision+1 WHERE telegram_id=?", (balance,uid))
+            db.execute("""INSERT INTO admin_star_grants
+                (admin_id,message_id,telegram_id,amount,balance_after,created_at)
+                VALUES(?,?,?,?,?,?)""", (admin_id,message_id,uid,amount,balance,int(time.time())))
+            return {"status":"ok","balance":balance}
 
     @staticmethod
     def read(db,uid):

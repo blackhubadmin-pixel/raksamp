@@ -1,12 +1,12 @@
 (()=>{'use strict';
 const D=window.NEON_FREE_DATA,A=D.assets,paid=window.NEON_PAID_CASES||[],star='assets/star.52d3d82d53c4e99522a3.png',channel='https://t.me/dyrkatesta',screen=document.querySelector('#fc-screen'),sheet=document.querySelector('#fc-sheet'),fmt=n=>Number(n).toLocaleString('ru-RU'),KEY='neon-case-free-v9',DAY=86400000,TICKET_COST=10,TASK_REWARD=1000;
 let state={tickets:0,lastDaily:0,subscribed:false,taskClaimed1000:false,inventory:[]};try{const x=JSON.parse(localStorage.getItem(KEY)||'null');if(x){state={...state,...x};if(!Number.isSafeInteger(state.tickets)||state.tickets<0)state.tickets=0;if(!Array.isArray(state.inventory))state.inventory=[];if(!Number.isFinite(state.lastDaily))state.lastDaily=0}}catch{}
-let finishSpin=null;
+let finishSpin=null, leaveSpin=null;
 let page='',kind='daily',selectedPaid=null,catalogScroll=0,spinning=false,animation=null,visited=false,taskVisited=false,taskBack='';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
 const img=(src,cls='')=>`<img ${cls?`class="${cls}"`:''} src="${src}" alt="">`;
 const btn=(label,action,extra='')=>`<button type="button" class="fc-btn ${extra}" data-fc="${action}">${label}</button>`;
-const header=()=>`<header class="fc-head"><button class="fc-back" data-fc="back">‹ Назад</button><span class="fc-brand">Neon Case <small>DEMO</small></span></header>`;
+const header=()=>`<header class="fc-head"><button type="button" class="fc-back" data-fc="back" aria-label="Назад"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Назад</span></button><span class="fc-brand">Neon Case <small>DEMO</small></span></header>`;
 const balances=()=>`<div class="fc-balances"><button class="fc-balance" data-fc="topup">${img(star)}<span data-fc-stars>${fmt(window.NeonTopup.getBalance())}</span><span class="fc-plus">+</span></button><button class="fc-balance" data-fc="need">${img(A.ticket)}<span data-fc-tickets>${fmt(state.tickets)}</span><span class="fc-plus">+</span></button></div>`;
 const variantChip=p=>p.variant?`<span class="pc-variant ${p.backdrop==='black'?'pc-black':'pc-onyx'}" style="background-image:${p.variantGradient||'none'}">${p.variant}</span>`:'';
 const prize=p=>`<div class="fc-prize ${p.image?'fc-gift':'fc-stars'}">${p.image?img(p.image)+variantChip(p)+`<span class="fc-price">${img(star)}${fmt(p.price)}</span>`:img(star)+`<span>${fmt(p.price)}</span>`}</div>`;
@@ -18,13 +18,32 @@ const ticketIcon=controlIcon('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAA
 const whiteStar=controlIcon('data:image/png;base64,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');
 const spinLabel=()=>kind==='paid'?`<span>Крутить за</span>${whiteStar}<span>${selectedPaid.price}</span>`:kind==='daily'?'Крутить бесплатно':`<span>Крутить за</span>${ticketIcon}<span>10</span>`;
 const chevron=up=>`<div class="fc-chevron"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="${up?'M6 15l6-6 6 6':'M6 9l6 6 6-6'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
-function closeSheet(){if(sheet.open)sheet.close()}
-function showSheet(title,body,close=true){closeSheet();sheet.innerHTML=`${close?'<button type="button" class="fc-x" data-fc="dismiss" aria-label="Закрыть">×</button>':''}${title?`<h2>${title}</h2>`:''}${body}`;sheet.showModal()}
+const tg=window.Telegram?.WebApp;
+const nativeBack=tg&& (tg.initData||(tg.platform&&tg.platform!=='unknown')) && typeof tg.BackButton?.show==='function' && typeof tg.BackButton?.hide==='function' && typeof tg.BackButton?.onClick==='function' && (!tg.isVersionAtLeast||tg.isVersionAtLeast('6.1')) ? tg.BackButton : null;
+let nativeBackBound=false;
+function syncBack(){
+ if(!nativeBack||!nativeBackBound)return;
+ const visible=(!screen.hidden&&page!=='paid-list')||sheet.open;
+ try{if(visible)nativeBack.show();else nativeBack.hide();
+ screen.classList.toggle('fc-native-back',visible&&!screen.hidden&&page!=='paid-list');
+ }catch(_){screen.classList.remove('fc-native-back')}
+}
+function goBack(){
+ if(sheet.open){closeSheet();return}
+ if(screen.hidden)return;
+ if(spinning){if(!leaveSpin)return;leaveSpin()}
+ if(page==='roulette'&&kind==='paid')paidCatalog();
+ else if(page==='roulette')list();
+ else if(page==='tasks'&&taskBack)roulette(taskBack);
+ else hide();
+}
+function closeSheet(){if(sheet.open)sheet.close();syncBack()}
+function showSheet(title,body,close=true){closeSheet();sheet.innerHTML=`${close?'<button type="button" class="fc-x" data-fc="dismiss" aria-label="Закрыть">×</button>':''}${title?`<h2>${title}</h2>`:''}${body}`;sheet.showModal();syncBack()}
 function inert(on){for(const s of ['.panel','.header','.bottom'])document.querySelector(s).inert=on}
 function cancelMotion(){if(animation){animation.cancel();animation=null}}
-function hide(){if(spinning)return;cancelMotion();closeSheet();screen.hidden=true;screen.classList.remove('pc-catalog-mode');screen.innerHTML='';page='';inert(false)}
+function hide(){if(spinning)return;cancelMotion();closeSheet();screen.hidden=true;screen.classList.remove('pc-catalog-mode');screen.innerHTML='';page='';inert(false);syncBack()}
 function list(){hide();showSheet('Бесплатно',`<button class="fc-banner" data-fc="contests">${img(A['999karat'])}<span><b>Получайте подарки за участие!</b><small>Розыгрыши — скоро</small></span><span>›</span></button><div class="fc-casegrid">${['daily','tickets'].map(k=>`<button class="fc-casecard" data-fc="${k}">${img(A[k])}<span class="fc-caseinfo">${k==='daily'?'Daily':'Tickets'}<span ${k==='tickets'?'class="fc-ticket-price"':''}>${img(k==='daily'?star:A.ticket)}${k==='daily'?'0':'10'}</span></span></button>`).join('')}</div>`)}
-function base(p,neutral,html){cancelMotion();closeSheet();page=p;screen.classList.toggle('fc-neutral',neutral);screen.classList.toggle('pc-catalog-mode',p==='paid-list');screen.classList.remove('pc-paid');screen.style.removeProperty('--pc-bg');screen.hidden=false;screen.innerHTML=header()+html;inert(true)}
+function base(p,neutral,html){cancelMotion();closeSheet();page=p;screen.classList.toggle('fc-neutral',neutral);screen.classList.toggle('pc-catalog-mode',p==='paid-list');screen.classList.remove('pc-paid');screen.style.removeProperty('--pc-bg');screen.hidden=false;screen.innerHTML=header()+html;inert(true);syncBack()}
 function paidCatalog(reset=false){
  if(reset)catalogScroll=0;selectedPaid=null;kind='paid';
  base('paid-list',true,`<section class="pc-sheet" role="dialog" aria-modal="true" aria-labelledby="pc-heading"><div class="pc-sheet-head"><h2 id="pc-heading">Кейсы</h2><button class="pc-close" type="button" data-fc="back" aria-label="Закрыть"><span aria-hidden="true"></span></button></div><div class="pc-scroll"><div class="pc-catalog">${paid.map((c,i)=>`<button type="button" class="pc-card" data-fc="paid-case" data-index="${i}" aria-label="${c.name}, ${c.price} тестовых звёзд"><div class="pc-art">${img(c.image)}${c.tags.length?`<div class="pc-tags">${c.tags.map(t=>`<span class="${t==='Black'?'pc-black':t==='Onyx'?'pc-onyx':'pc-new'}">${t}</span>`).join('')}</div>`:''}</div><div class="pc-meta"><h3>${c.name}</h3><span class="pc-cost">${img(star)}<span>${fmt(c.price)}</span></span></div></button>`).join('')}</div></div></section>`);
@@ -52,20 +71,28 @@ function pick(){// Local demo odds tuned for testing.
  return group[Math.floor(Math.random()*group.length)]}
 function spin(){if(spinning||page!=='roulette')return;if(kind==='daily'){if(remaining()>0)return;if(!state.subscribed){conditions();return}}else if(kind==='tickets'&&state.tickets<TICKET_COST){need();return}else if(kind==='paid'&&window.NeonTopup.getBalance()<selectedPaid.price){showSheet('Недостаточно звёзд',`<p>Для открытия ${selectedPaid.name} нужно ${fmt(selectedPaid.price)} тестовых звёзд.</p>${btn('Пополнить тестовый баланс','topup')}`);return}const chosen=pick();if(!chosen)return;const result=Object.freeze({...chosen});if(kind==='paid'&&!window.NeonTopup.debitTest(selectedPaid.price))return;
  spinning=true;const line=screen.querySelector('.fc-line');const current=new DOMMatrixReadOnly(getComputedStyle(line).transform).m41;cancelMotion();const items=pool();const previous=Array.from(line.children).map(e=>e.outerHTML);const target=170;const seq=Array.from({length:190},(_,i)=>i===target?prize(result):(previous[i]||prize(items[(i*(kind==='paid'?1:7)+3)%items.length])));line.innerHTML=seq.join('');line.style.transform=`translateX(${current}px)`;
- screen.querySelectorAll('button').forEach(b=>b.disabled=true);const skip=screen.querySelector('[data-fc="spin"]');skip.textContent='Пропустить анимацию';skip.dataset.fc='skip';skip.disabled=false;
+ screen.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.fc!=='back');const skip=screen.querySelector('[data-fc="spin"]');skip.textContent='Пропустить анимацию';skip.dataset.fc='skip';skip.disabled=false;
  // Commit once, before any animation or skip.
  if(kind==='daily')state.lastDaily=Date.now();else if(kind==='tickets')state.tickets-=TICKET_COST;if(result.image)state.inventory.push(result);save();if(!result.image)window.NeonTopup.creditReward(result.price);refresh();
  // The winner is immutable and is never derived from the current reel frame.
- const end=centerX(target);let completed=false;
- const reveal=()=>{spinning=false;win(result)};
+ const end=centerX(target);let completed=false, abandoned=false, revealTimer=null;
+ const reveal=()=>{
+   if(abandoned)return;
+   revealTimer=null;leaveSpin=null;spinning=false;win(result);
+ };
+ // The reward was already committed above. Leaving only cancels the presentation.
+ leaveSpin=()=>{
+   abandoned=true;completed=true;finishSpin=null;leaveSpin=null;
+   if(revealTimer!==null){clearTimeout(revealTimer);revealTimer=null}
+   cancelMotion();spinning=false;
+ };
  const complete=(skipped=false)=>{
-   if(completed)return;
+   if(completed||abandoned)return;
    completed=true;finishSpin=null;skip.disabled=true;
-   // Set the final position before cancellation so the idle frame cannot flash.
    line.style.transform=`translateX(${end}px)`;
    cancelMotion();
    if(skipped){reveal();return}
-   setTimeout(reveal,180);
+   revealTimer=setTimeout(reveal,180);
  };
  finishSpin=()=>complete(true);
  try{
@@ -78,6 +105,9 @@ function escapeText(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;',
 function win(p){if(screen.querySelector('.fc-win'))return;const el=document.createElement('div');el.className='fc-win win-v105'+(p.image?' win-gift':' win-stars');const type=kind==='paid'?selectedPaid.type:'regular';const color=type==='onyx_black'?'#858c90':type==='black'?'#505357':'#326add';el.style.setProperty('--win-ray',color);const name=p.image?(window.NEON_WIN_NAMES?.[p.image.split('/').pop()]||p.name||'Подарок'):fmt(p.price)+' stars';
  el.innerHTML=`<div class="fc-win-inner"><h1>Вы выиграли!</h1><div class="win-art"><div class="fc-rays"></div>${img(p.image||star)}</div><div class="win-info"><h3>${escapeText(name)}</h3>${p.variant?`<span class="win-variant ${p.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(p.variant)}</span>`:''}</div><div class="win-buttons">${p.image?btn('Поделиться <span class="win-x2">X2 шанс</span>','win-share','win-share'):''}${btn('Продолжить','win-close','fc-secondary')}</div></div>`;screen.append(el);const back=screen.querySelector('.fc-back');if(back)back.disabled=false;}
 function open(s){if(spinning)return;if(s==='Кейсы')paidCatalog(true);else if(s==='Бесплатно')list();else if(s==='Задания')taskScreen();else if(s==='Профиль')profile()}
-function click(e){const b=e.target.closest('[data-fc]');if(!b||b.disabled)return;if(b.dataset.fc==='skip'){finishSpin?.();return}if(spinning)return;switch(b.dataset.fc){case 'dismiss':closeSheet();break;case 'daily':case 'tickets':roulette(b.dataset.fc);break;case 'paid-case':{const c=paid[Number(b.dataset.index)];if(!c)return;catalogScroll=screen.querySelector('.pc-scroll').scrollTop;selectedPaid=c;roulette('paid');break}case 'back':if(page==='roulette'&&kind==='paid')paidCatalog();else if(page==='roulette')list();else if(page==='tasks'&&taskBack)roulette(taskBack);else hide();break;case 'prizes':showSheet('Возможные призы',`<div class="fc-prizegrid">${pool().map(prize).join('')}</div>${btn('Закрыть','dismiss','fc-secondary')}`);break;case 'settings':showSheet('Настройки',btn('Закрыть','dismiss','fc-secondary'));break;case 'spin':spin();break;case 'visit':visited=true;openChannel();break;case 'condition-done':if(!visited){sheet.querySelector('p').textContent='Сначала откройте канал и вернитесь сюда.';return}state.subscribed=true;save();closeSheet();break;case 'need':need();break;case 'tasks':taskScreen(page==='roulette'?kind:'');break;case 'task-start':taskVisited=false;showSheet('Подпишитесь на канал',`<p>Откройте @dyrkatesta и вернитесь за тестовыми билетами.</p><button class="fc-condition" data-fc="task-visit">${img(A.robot)}<span><b>@dyrkatesta</b><small>Telegram</small></span><span class="fc-arr">›</span></button>${btn('Готово','task-done')}<p style="font-size:11px;margin:10px 0 0">Тестовое подтверждение · ${TASK_REWARD} билетов</p>`);break;case 'task-visit':taskVisited=true;openChannel();break;case 'task-done':if(!taskVisited){sheet.querySelector('p').textContent='Сначала откройте канал.';return}if(!state.taskClaimed1000){state.taskClaimed1000=true;state.tickets+=TASK_REWARD;save()}taskScreen(taskBack);break;case 'win-share':showSheet('Демо-режим','<p>В тестовом режиме публикация отключена, шанс выпадения не меняется.</p>'+btn('Закрыть','dismiss','fc-secondary'));break;case 'win-close':roulette(kind);break;case 'topup':hide();window.NeonTopup.open();break;case 'nav':{const s=b.dataset.section;if(s==='Задания'){if(page!=='tasks')taskScreen();}else if(s==='Профиль'){if(page!=='profile')profile();}else{hide();document.querySelector(`.bottom [data-section="${s}"]`)?.click();}break}case 'contests':hide();document.querySelector('.bottom [data-section="Конкурсы"]')?.click();break}}
-screen.addEventListener('click',click);sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet()}click(e)});window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open&&!screen.hidden&&!spinning)hide()});setInterval(refresh,500);window.NeonFree={open};
+function click(e){const b=e.target.closest('[data-fc]');if(!b||b.disabled)return;if(b.dataset.fc==='back'){goBack();return}if(b.dataset.fc==='skip'){finishSpin?.();return}if(spinning)return;switch(b.dataset.fc){case 'dismiss':closeSheet();break;case 'daily':case 'tickets':roulette(b.dataset.fc);break;case 'paid-case':{const c=paid[Number(b.dataset.index)];if(!c)return;catalogScroll=screen.querySelector('.pc-scroll').scrollTop;selectedPaid=c;roulette('paid');break}case 'prizes':showSheet('Возможные призы',`<div class="fc-prizegrid">${pool().map(prize).join('')}</div>${btn('Закрыть','dismiss','fc-secondary')}`);break;case 'settings':showSheet('Настройки',btn('Закрыть','dismiss','fc-secondary'));break;case 'spin':spin();break;case 'visit':visited=true;openChannel();break;case 'condition-done':if(!visited){sheet.querySelector('p').textContent='Сначала откройте канал и вернитесь сюда.';return}state.subscribed=true;save();closeSheet();break;case 'need':need();break;case 'tasks':taskScreen(page==='roulette'?kind:'');break;case 'task-start':taskVisited=false;showSheet('Подпишитесь на канал',`<p>Откройте @dyrkatesta и вернитесь за тестовыми билетами.</p><button class="fc-condition" data-fc="task-visit">${img(A.robot)}<span><b>@dyrkatesta</b><small>Telegram</small></span><span class="fc-arr">›</span></button>${btn('Готово','task-done')}<p style="font-size:11px;margin:10px 0 0">Тестовое подтверждение · ${TASK_REWARD} билетов</p>`);break;case 'task-visit':taskVisited=true;openChannel();break;case 'task-done':if(!taskVisited){sheet.querySelector('p').textContent='Сначала откройте канал.';return}if(!state.taskClaimed1000){state.taskClaimed1000=true;state.tickets+=TASK_REWARD;save()}taskScreen(taskBack);break;case 'win-share':showSheet('Демо-режим','<p>В тестовом режиме публикация отключена, шанс выпадения не меняется.</p>'+btn('Закрыть','dismiss','fc-secondary'));break;case 'win-close':roulette(kind);break;case 'topup':hide();window.NeonTopup.open();break;case 'nav':{const s=b.dataset.section;if(s==='Задания'){if(page!=='tasks')taskScreen();}else if(s==='Профиль'){if(page!=='profile')profile();}else{hide();document.querySelector(`.bottom [data-section="${s}"]`)?.click();}break}case 'contests':hide();document.querySelector('.bottom [data-section="Конкурсы"]')?.click();break}}
+screen.addEventListener('click',click);sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet()}click(e)});window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open&&!screen.hidden){e.preventDefault();goBack()}});
+sheet.addEventListener('close',syncBack);
+if(nativeBack){try{nativeBack.onClick(goBack);nativeBackBound=true;syncBack()}catch(_){}}
+setInterval(refresh,500);window.NeonFree={open};
 })();

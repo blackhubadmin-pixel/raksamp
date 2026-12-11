@@ -37,7 +37,7 @@ modal.addEventListener('close',async()=>{
  if(modal.returnValue!=='confirm'||!Number.isSafeInteger(value)||value<1||value>MAX_TOPUP||claiming||!quota?.available||!daily)return;
  claiming=true;updateSubmit();
  try{const result=await daily.claim(value);balance=result.stars;applyQuota(result);updateBalance();claiming=false;close()}
- catch(e){if(e.data&&typeof e.data.available==='boolean')applyQuota(e.data);quotaError=e.message||'Не удалось начислить звёзды';if(!e.status||e.status===409||e.status===401)quota=null}
+ catch(e){if(e.data&&typeof e.data.available==='boolean')applyQuota(e.data);quotaError=e.status===429?'':(e.message||'Не удалось начислить звёзды');if(!e.status||e.status===409||e.status===401)quota=null}
  finally{claiming=false;updateSubmit()}
 });
 setInterval(()=>{if(opened&&!claiming&&!checking){if(quota&&remainingQuota()===0)checkQuota();else updateSubmit()}},1000);modal.addEventListener('click',e=>{if(e.target===modal)modal.close('cancel')});window.addEventListener('resize',()=>{if(opened)setAmount(input.value)});updateBalance();

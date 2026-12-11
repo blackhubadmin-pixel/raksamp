@@ -21,6 +21,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
 import brversion
+import map_capture
 import cbt2_setup
 import cbt2_transfer
 from chatmatch import parse_chat_line, is_repeatable, is_allowed_autotext
@@ -920,6 +921,8 @@ def ensure_engine_runtime(engine=None):
                 ):
                     rpc_id = data[0] | ((data[1] >> 7) << 8)
                     if rpc_id == 414 and getattr(sess, "_bbot_repeat_active", False):
+                        return _orig_read_rpc(data)
+                    if rpc_id in (377, 432) and getattr(sess, "_bbot_map_capture", False):
                         return _orig_read_rpc(data)
                     if rpc_id in _SETTLED_SKIP_RPC_IDS or rpc_id not in _RPC_PARSERS_MAP:
                         return None
@@ -2043,8 +2046,18 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             pass
 
     _THREAD_CONTEXT.log_fn = _log_engine
+    map_recorder = None
+    map_capture_error = False
 
     def _on_parsed_packet(result):
+        nonlocal map_capture_error
+        if map_recorder is not None:
+            try:
+                map_recorder.observe(result)
+            except (OSError, RuntimeError, map_capture.sqlite3.Error) as exc:
+                if not map_capture_error:
+                    note("Ошибка записи карты: " + type(exc).__name__)
+                    map_capture_error = True
         if not isinstance(result, dict):
             return
         ptype = result.get("type")
@@ -2693,6 +2706,13 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
 
     bot = None
     try:
+        endpoint = f"{account['ip']}:{account['port']}"
+        if mode == "existing" and map_capture.configured_endpoint() == endpoint:
+            try:
+                map_recorder = map_capture.MapCapture(DATA, endpoint)
+                note("Пассивный сбор объектов карты включён")
+            except (OSError, map_capture.sqlite3.Error) as exc:
+                note("Не удалось открыть сбор карты: " + type(exc).__name__)
         report("connecting", force_disk=True)
         try:
             sync_sched = (
@@ -2722,6 +2742,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 pkt_hook=_on_parsed_packet,
                 need_world_sync=bool(tutorial),
             )
+            bot.session._bbot_map_capture = map_recorder is not None
         except Exception:
             if not proxy:
                 raise
@@ -3149,8 +3170,12 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         report("error", force_disk=True)
         return 1
     finally:
-        if bot is not None:
-            bot.close()
+        try:
+            if bot is not None:
+                bot.close()
+        finally:
+            if map_recorder is not None:
+                map_recorder.close()
 
 
 if __name__ == "__main__":

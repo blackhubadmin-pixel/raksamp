@@ -26,6 +26,9 @@ from chatmatch import is_allowed_autotext
 from resources import MIB, memory_budget, launch_headroom
 from proxy_check import configured_test
 import free_proxies
+import map_capture
+from tempfile import TemporaryDirectory
+from pathlib import Path
 
 
 EXAMPLE_SERVER = ("80.66.82.51", 5125)
@@ -3779,6 +3782,30 @@ def read_status(entry):
         return {}
 
 
+async def mapexport_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not allowed(update):
+        return
+    endpoint = map_capture.configured_endpoint()
+    if not endpoint:
+        await update.effective_message.reply_text("Укажите разрешённый тестовый сервер в BOT_MAP_CAPTURE_ENDPOINT (IP:порт) и перезапустите приложение.")
+        return
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / "map_objects.zip"
+        try:
+            counts = await asyncio.to_thread(map_capture.export_map, rakbot.DATA, endpoint, output)
+        except (OSError, map_capture.sqlite3.Error):
+            await update.effective_message.reply_text("Не удалось прочитать базу карты.")
+            return
+        if counts is None:
+            await update.effective_message.reply_text("Данных пока нет. Войдите существующим аккаунтом на разрешённый сервер.")
+            return
+        with output.open("rb") as document:
+            await update.effective_message.reply_document(
+                document=document, filename=output.name,
+                caption=f"3D-тексты: {counts['labels']} | Пикапы: {counts['pickups']}\nТолько объекты, полученные при стриминге карты."
+            )
+
+
 async def logs_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
@@ -4340,6 +4367,7 @@ def main() -> None:
     app.add_handler(CommandHandler("status", status_command, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("stop", stop_command, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("logs", logs_command, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("mapexport", mapexport_command, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("spawn", spawn_command, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(button_callback))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Document.ALL, receive_document))

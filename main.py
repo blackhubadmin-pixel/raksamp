@@ -31,7 +31,7 @@ from menu_assets import register_menu_assets
 
 app = Flask(__name__, static_folder=None)
 register_menu_assets(app)
-app.config["MAX_CONTENT_LENGTH"] = 8192
+app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 log = logging.getLogger("neon-case")
 
 
@@ -273,7 +273,7 @@ def main():
     init_db()
     with players.connect():
         pass
-    log.info("NEON CASE v7.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
+    log.info("NEON CASE v11.0 | HTTP port %s | player storage initialized", os.getenv("PORT", "8000"))
     Thread(target=bot_loop,daemon=True).start()
     serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)
 

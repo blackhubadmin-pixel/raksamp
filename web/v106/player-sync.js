@@ -6,7 +6,7 @@ const safeGet=k=>{try{return localStorage.getItem(k)}catch{return null}};
 const safeSet=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 const safeDelete=k=>{try{localStorage.removeItem(k)}catch{}};
 const parse=(s,def)=>{try{return JSON.parse(s)||def}catch{return def}};
-const uid=()=>crypto.randomUUID();
+const uid=()=>{if(crypto.randomUUID)return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
 window.NeonGiftId=uid;
 const newIds=items=>{const ids=new Set();return (Array.isArray(items)?items:[]).filter(p=>p&&p.image&&p.price>0).map(p=>{let id=p.gift_id;if(typeof id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)||ids.has(id))id=uid();ids.add(id);return {...p,price:Number(p.price),gift_id:id}})};
 const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=109','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=109'];
@@ -69,7 +69,7 @@ async function start(){
     dirty=true;backup();
     if(e.status===409||e.status===401||e.status===400||e.status===413){
      blocked=true;status(e.status===409?'Открыта другая версия прогресса. Локальная копия сохранена. Обнови приложение.':'Не удалось сохранить демо-прогресс. Локальная копия сохранена. Обнови приложение.',true);
-    }else{status('Нет связи с базой. Демо-прогресс сохранён локально.');clearTimeout(retry);retry=setTimeout(flush,5000)}
+    }else{status('Нет связи с базой. Демо-прогресс сохранён локально.');clearTimeout(retry);retry=setTimeout(()=>{retry=null;flush()},5000)}
    }finally{busy=false;if(dirty&&!blocked&&!retry)schedule()}
   }
   window.NeonPlayerStore={

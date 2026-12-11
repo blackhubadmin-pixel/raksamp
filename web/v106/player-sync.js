@@ -9,7 +9,7 @@ const parse=(s,def)=>{try{return JSON.parse(s)||def}catch{return def}};
 const uid=()=>{if(crypto.randomUUID)return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
 window.NeonGiftId=uid;
 const newIds=items=>{const ids=new Set();return (Array.isArray(items)?items:[]).filter(p=>p&&p.image&&p.price>0).map(p=>{let id=p.gift_id;if(typeof id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)||ids.has(id))id=uid();ids.add(id);return {...p,price:Number(p.price),gift_id:id}})};
-const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=109','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=109'];
+const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=1092','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=109'];
 function loadScript(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(Error('Не удалось загрузить приложение'));document.body.append(s)})}
 const panel=document.querySelector('.panel'),bottom=document.querySelector('.bottom'),header=document.querySelector('.header');
 function lock(on){for(const el of [panel,bottom,header])if(el)el.inert=on}
@@ -20,12 +20,13 @@ function status(text,blocking=false){
  notice.replaceChildren(document.createTextNode(text));notice.classList.toggle('blocking',blocking);
  if(blocking){const b=document.createElement('button');b.textContent='Обновить';b.onclick=()=>location.reload();notice.append(b);lock(true)}
 }
-async function api(method,data){
+async function api(method,data,path='/api/v108/player'){
  const body=data===undefined?undefined:JSON.stringify(data);
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
- try{const response=await fetch('/api/v108/player',{method,headers:{'X-Telegram-Init-Data':init,'Content-Type':'application/json'},body,cache:'no-store',signal:controller.signal,keepalive:!!body&&body.length<30000});
- if(!response.ok){const e=Error('HTTP '+response.status);e.status=response.status;throw e}
- return await response.json()
+ try{const response=await fetch(path,{method,headers:{'X-Telegram-Init-Data':init,'Content-Type':'application/json'},body,cache:'no-store',signal:controller.signal,keepalive:!!body&&body.length<30000});
+ const result=await response.json();
+ if(!response.ok){const e=Error(result.error||'HTTP '+response.status);e.status=response.status;e.data=result;throw e}
+ return result
  }finally{clearTimeout(timer)}
 }
 async function start(){
@@ -38,7 +39,7 @@ async function start(){
   let revision=remote.revision,stars=remote.stars,free={tickets:remote.tickets,lastDaily:remote.lastDaily,subscribed:remote.subscribed,taskClaimed1000:remote.taskClaimed1000,inventory:remote.inventory};
   const draftKey='neon-player-draft-v109:'+remote.telegram_id;
   const draft=parse(safeGet(draftKey),null);
-  let dirty=false,busy=false,queued=false,blocked=false,retry=null;
+  let dirty=false,busy=false,queued=false,blocked=false,retry=null,topupBusy=false;
   function snapshot(){return {revision,stars,...free}}
   function backup(){safeSet(draftKey,JSON.stringify(snapshot()))}
   if(draft&&draft.revision===revision){stars=draft.stars;free={...free,...draft,inventory:newIds(draft.inventory)};delete free.stars;delete free.revision;dirty=true}
@@ -55,11 +56,11 @@ async function start(){
    }
   }
   function schedule(){
-   if(blocked||queued||busy)return;
+   if(blocked||queued||busy||topupBusy)return;
    queued=true;queueMicrotask(()=>{queued=false;flush()});
   }
   async function flush(){
-   if(!dirty||busy||blocked)return;
+   if(!dirty||busy||blocked||topupBusy)return;
    busy=true;dirty=false;const sent=snapshot();
    try{
     const result=await api('PUT',sent);revision=result.revision;
@@ -79,6 +80,30 @@ async function start(){
     else if(k===FREE){const n=parse(v,null);if(!n)return;const next={tickets:n.tickets,lastDaily:n.lastDaily,subscribed:!!n.subscribed,taskClaimed1000:!!n.taskClaimed1000,inventory:newIds(n.inventory)};if(JSON.stringify(next)===JSON.stringify(free))return;free=next}
     else return;
     dirty=true;backup();schedule()
+   }
+  };
+  window.NeonDailyTopup={
+   status:()=>api('GET',undefined,'/api/v108/topup'),
+   async claim(amount){
+    if(topupBusy||blocked)throw Error('Обнови Mini App и повтори.');
+    if(!Number.isSafeInteger(amount)||amount<1||amount>20000)throw Error('От 1 до 20 000 звёзд.');
+    // Commit pending demo state before the separate atomic server grant.
+    const deadline=Date.now()+16000;
+    while(busy&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,50));
+    if(busy||blocked)throw Error('Сохранение прогресса ещё не завершено.');
+    if(dirty){clearTimeout(retry);retry=null;await flush()}
+    if(dirty||busy||blocked||topupBusy)throw Error('Сначала дождись сохранения прогресса.');
+    topupBusy=true;
+    try{
+     const result=await api('POST',{amount,revision},'/api/v108/topup');
+     if(dirty){blocked=true;backup();status('Прогресс изменился при пополнении. Переоткрой Mini App.',true);throw Error('Переоткрой Mini App.')}
+     revision=result.revision;stars=result.stars;safeDelete(draftKey);return result;
+    }catch(e){
+     if(!e.status||e.status===409||e.status===401){
+      blocked=true;status('Не удалось подтвердить актуальный баланс. Переоткрой Mini App.',true);
+     }
+     throw e;
+    }finally{topupBusy=false;if(dirty&&!blocked)schedule()}
    }
   };
   if(dirty){backup();schedule()}

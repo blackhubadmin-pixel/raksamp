@@ -128,11 +128,11 @@ function startUpgrade(index=null){
 function renderUpgrade(){
  upgradeStake=upgradeStake.filter(i=>upValid(state.inventory[i])).slice(0,5);
  const sum=upSum();if(!upEligible(sum,upgradeTarget))upgradeTarget=null;
- const chance=upChance(),risk=chance>0?(chance>=65?'Низкий риск':chance>=35?'Умеренный риск':'Высокий риск'):'';
+ const chance=upChance(),risk=chance>0?(chance>=65?'Хороший шанс':chance>=35?'Умеренный риск':'Высокий риск'):'';
  const arc=chance*3.6;
  const left=upgradeStake.map(i=>upItem(state.inventory[i],'nu-remove',i)).join('')+(upgradeStake.length<5?upPlus('Ставка','nu-stake'):'');
  const label=!sum?'Выбрать свой подарок':!upgradeTarget?'Выбрать цель':'Улучшить';
- base('upgrade',true,`<div class="nu-scroll"><div class="fc-balances"><button class="fc-balance" data-fc="topup">${img(star)}<span data-fc-stars>${fmt(window.NeonTopup.getBalance())}</span><span class="fc-plus">+</span></button></div><div class="nu-center"><div class="nu-wheel"><svg viewBox="0 0 310 310" aria-hidden="true"><circle cx="155" cy="155" r="140" fill="none" stroke="#ffffff1a" stroke-width="30"/><circle class="nu-arc" cx="155" cy="155" r="140" fill="none" stroke="#1fc27e" stroke-width="30" pathLength="100" stroke-dasharray="${chance} 100" transform="rotate(${90-arc/2} 155 155)"/></svg><div class="nu-chance"><span>Шанс</span><strong>${chance?chance.toFixed(2).replace('.',','):'0'}%</strong>${risk?`<small>${risk}</small>`:''}</div><div class="nu-pointer-orbit"><svg viewBox="0 0 29 29" aria-hidden="true"><path fill="white" d="M6.74 22.41 4.52 18.59Q3 16.5 4.52 14.36L9.16 6.4Q14.3-4.6 19.52 6.4L24.16 14.36Q25.7 16.5 24.16 18.59L21.94 22.41ZM14.32 18.89a3.47 3.47 0 0 0 1-6.8V8a1 1 0 0 0-2 0v4.09a3.47 3.47 0 0 0 1 6.8ZM6.74 24.41h15.2v1q0 3.38-3.4 3.38h-8.4q-3.4 0-3.4-3.38Z" fill-rule="evenodd"/></svg></div></div><div class="nu-slots"><div class="nu-stakes ${upgradeStake.length?'nu-selected':''}" data-count="${upgradeStake.length}">${left}</div><div class="nu-target">${upgradeTarget?upItem(upgradeTarget,'nu-target',0):upPlus('Цель','nu-target',!sum)}</div></div><div class="nu-quick">${['X2','X4','X8','35%','55%','75%'].map((v,i)=>`<button type="button" data-fc="nu-quick" data-index="${i}" ${sum?'':'disabled'}>${v}</button>`).join('')}</div></div></div><div class="nu-actions">${btn(label,'nu-run')}</div>`);
+ base('upgrade',true,`<div class="nu-scroll"><div class="fc-balances"><button class="fc-balance" data-fc="topup">${img(star)}<span data-fc-stars>${fmt(window.NeonTopup.getBalance())}</span><span class="fc-plus">+</span></button></div><div class="nu-center"><div class="nu-wheel"><svg viewBox="0 0 310 310" aria-hidden="true"><circle cx="155" cy="155" r="140" fill="none" stroke="#ffffff1a" stroke-width="30"/><circle class="nu-arc" opacity="${chance?1:0}" cx="155" cy="155" r="140" fill="none" stroke="#1fc27e" stroke-width="30" pathLength="100" stroke-dasharray="${chance} 100" transform="rotate(${90-arc/2} 155 155)"/></svg><div class="nu-chance"><span>Шанс</span><strong>${chance?chance.toFixed(2).replace('.',','):'0'}%</strong>${risk?`<small class="${chance>=65?'nu-risk-good':''}">${risk}</small>`:''}</div><div class="nu-pointer-orbit" style="transform:rotate(${chance?180:0}deg)"><svg viewBox="0 0 29 29" aria-hidden="true"><path fill="white" d="M6.74 22.41 4.52 18.59Q3 16.5 4.52 14.36L9.16 6.4Q14.3-4.6 19.52 6.4L24.16 14.36Q25.7 16.5 24.16 18.59L21.94 22.41ZM14.32 18.89a3.47 3.47 0 0 0 1-6.8V8a1 1 0 0 0-2 0v4.09a3.47 3.47 0 0 0 1 6.8ZM6.74 24.41h15.2v1q0 3.38-3.4 3.38h-8.4q-3.4 0-3.4-3.38Z" fill-rule="evenodd"/></svg></div></div><div class="nu-slots"><div class="nu-stakes ${upgradeStake.length?'nu-selected':''}" data-count="${upgradeStake.length}">${left}</div><div class="nu-target">${upgradeTarget?upItem(upgradeTarget,'nu-target',0):upPlus('Цель','nu-target',!sum)}</div></div><div class="nu-quick">${['X2','X4','X8','35%','55%','75%'].map((v,i)=>`<button type="button" data-fc="nu-quick" data-index="${i}" ${sum?'':'disabled'}>${v}</button>`).join('')}</div></div></div><div class="nu-actions">${btn(label,'nu-run')}</div>`);
 }
 let upTargets=[];
 function renderTargetPicker(){
@@ -187,11 +187,19 @@ function upgradeRun(){
  let done=false;
  function finish(show){if(done)return;done=true;leaveSpin=null;finishSpin=null;cancelMotion();spinning=false;if(show)showUpgradeResult()}
  leaveSpin=()=>finish(false);
- try{animation=orbit.animate([{transform:'rotate(0deg)'},{transform:'rotate('+(360*5+stop)+'deg)'}],{duration:6400,easing:'cubic-bezier(.12,.68,.12,1)',fill:'forwards'});animation.finished.then(()=>finish(true)).catch(()=>{})}catch(_){finish(true)}
+ try{animation=orbit.animate([{transform:'rotate(180deg)'},{transform:'rotate('+(180+360*5+((stop-180+360)%360))+'deg)'}],{duration:6400,easing:'cubic-bezier(.12,.68,.12,1)',fill:'forwards'});animation.finished.then(()=>finish(true)).catch(()=>finish(true))}catch(_){finish(true)}
 }
 function showUpgradeResult(){
  const r=upgradeResult;if(!r)return;
+ if(!r.success){upgradeResult=null;renderUpgrade();showUpgradeLoss();return;}
  base('upgrade',true,`<div class="nu-result ${r.success?'nu-success':'nu-fail'}"><div class="nu-result-inner"><h1>${r.success?'Вы выиграли!':'Не повезло!'}</h1>${r.reward?`<div class="nu-result-art"><div class="fc-rays"></div>${img(escapeText(r.reward.image))}</div><h2>${escapeText(giftName(r.reward))}</h2>${r.reward.variant?`<span class="nu-result-variant ${r.reward.backdrop==='black'?'pc-black':'pc-onyx'}">${escapeText(r.reward.variant)}</span>`:''}`:'<p>Тестовая ставка не сыграла</p>'}<div class="nu-result-buttons">${r.reward?btn('Поделиться <span class="win-x2">X2 шанс</span>','win-share','win-share')+btn('Продать за '+whiteStar+' '+fmt(r.reward.price),'nu-sell','fc-secondary'):''}${btn('Продолжить','nu-continue','fc-secondary')}</div></div></div>`);
+}
+function showUpgradeLoss(){
+ const previous=screen.querySelector('.nu-loss-toast');if(previous)previous.remove();
+ const toast=document.createElement('div');toast.className='nu-loss-toast';toast.setAttribute('role','status');
+ toast.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="white"/><path d="m7 7 6 6m0-6-6 6" fill="none" stroke="#941d20" stroke-width="1.8" stroke-linecap="round"/></svg><span>Вы проиграли!</span>';
+ screen.append(toast);
+ setTimeout(()=>toast.remove(),2100);
 }
 function upgradeSell(){
  const p=upgradeResult?.reward,i=state.inventory.indexOf(p);if(i<0||!upValid(p))return;

@@ -35,7 +35,7 @@ app.config["MAX_CONTENT_LENGTH"] = 8192
 log = logging.getLogger("neon-case")
 
 
-def verify_init(raw, token, now=None):
+def verify_init(raw, token, now=None, player=False):
     if not raw or len(raw) > 16000 or not token:
         raise ValueError("Открой Mini App через Telegram")
     pairs = parse_qsl(raw, strict_parsing=True, keep_blank_values=True, max_num_fields=50)
@@ -56,7 +56,14 @@ def verify_init(raw, token, now=None):
     uid = user["id"]
     if type(uid) is not int or uid <= 0:
         raise ValueError("Некорректный пользователь")
+    if player:
+        return uid, user.get("username")
     return uid, str(user.get("first_name", "Игрок"))[:80]
+
+
+from players_db import PlayerDB
+players = PlayerDB(lambda: os.getenv("PLAYERS_DB_PATH") or str(Path(DB).with_name("neon_players.sqlite3")))
+players.routes(app, lambda raw: verify_init(raw, TOKEN, player=True))
 
 
 def connect():
@@ -234,15 +241,18 @@ def bot_loop():
                 msg = update.get("message", {})
                 chat = msg.get("chat", {})
                 if chat.get("type") == "private":
+                    sender = msg.get("from", {})
+                    if not sender.get("is_bot") and type(sender.get("id")) is int and sender["id"] > 0:
+                        players.register(sender["id"], sender.get("username"))
                     text = msg.get("text", "").strip()
                     if text.split("@", 1)[0].split(" ", 1)[0] == "/start" or text in ("🎮 BR Online", "/bronline"):
                         telegram("sendMessage", chat_id=chat["id"], text="Меню обновлено: NEON CASE", reply_markup={"remove_keyboard": True})
                     telegram("sendMessage",chat_id=chat["id"],
-                             text="NEON CASE — коллекционная демоверсия. Только условные очки, без платежей и вывода.",
+                             text="NEON CASE — коллекционная демоверсия. Только условные очки, без платежей и вывода. Для сохранения прогресса храним Telegram ID, username, тестовые звёзды, билеты и инвентарь.",
                              reply_markup={"inline_keyboard":[[button]]})
                 offset = update["update_id"] + 1
-        except RuntimeError as e:
-            log.warning("%s",e)
+        except (RuntimeError, sqlite3.Error) as e:
+            log.warning("Ошибка бота или базы данных: %s",type(e).__name__)
             time.sleep(5)
 
 
@@ -254,6 +264,8 @@ def main():
     if url.scheme != "https" or not url.hostname:
         raise SystemExit("Укажи публичный HTTPS WEBAPP_URL.")
     init_db()
+    with players.connect():
+        pass
     log.info("NEON CASE v7.0 | HTTP port %s | monitoring removed", os.getenv("PORT", "8000"))
     Thread(target=bot_loop,daemon=True).start()
     serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)

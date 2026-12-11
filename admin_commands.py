@@ -2,6 +2,7 @@
 import re
 
 ADMIN_ID = 1218587495
+ADMIN_IDS = frozenset({ADMIN_ID, 7645489004})
 MAX_GRANT = 2_100_000_000
 MAX_UID = 9_007_199_254_740_991
 
@@ -16,7 +17,7 @@ def handle_admin_command(message, players):
     chat = message.get("chat") or {}
     sender = message.get("from") or {}
     if (chat.get("type") != "private" or type(sender.get("id")) is not int
-            or sender["id"] != ADMIN_ID or chat.get("id") != ADMIN_ID
+            or sender["id"] not in ADMIN_IDS or chat.get("id") != sender["id"]
             or sender.get("is_bot")):
         return True, None
     usage = "Использование: /gstars TELEGRAM_ID КОЛИЧЕСТВО\nОт 1 до 2 100 000 000 тестовых звёзд за команду."
@@ -28,7 +29,7 @@ def handle_admin_command(message, players):
     mid = message.get("message_id")
     if type(mid) is not int or mid <= 0:
         return True, "Не удалось определить ID команды. Отправь её заново."
-    result = players.grant_stars(ADMIN_ID, mid, uid, amount)
+    result = players.grant_stars(sender['id'], mid, uid, amount)
     if result["status"] == "missing":
         return True, "Игрок не найден. Сначала ему нужно открыть бота."
     if result["status"] == "overflow":

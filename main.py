@@ -62,6 +62,7 @@ def verify_init(raw, token, now=None, player=False):
 
 
 from players_db import PlayerDB
+from admin_commands import handle_admin_command
 players = PlayerDB(lambda: os.getenv("PLAYERS_DB_PATH") or str(Path(DB).with_name("neon_players.sqlite3")))
 players.routes(app, lambda raw: verify_init(raw, TOKEN, player=True))
 
@@ -240,6 +241,12 @@ def bot_loop():
             for update in updates:
                 msg = update.get("message", {})
                 chat = msg.get("chat", {})
+                handled, reply = handle_admin_command(msg, players)
+                if handled:
+                    if reply is not None:
+                        telegram("sendMessage", chat_id=chat["id"], text=reply)
+                    offset = update["update_id"] + 1
+                    continue
                 if chat.get("type") == "private":
                     sender = msg.get("from", {})
                     if not sender.get("is_bot") and type(sender.get("id")) is int and sender["id"] > 0:

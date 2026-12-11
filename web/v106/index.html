@@ -346,7 +346,16 @@ html{--nu-win-background:radial-gradient(ellipse 145% 63% at 50% 48%,#7722d0 0%,
 #fc-screen.nu-mode:has(.nu-success){background:var(--nu-win-background)}
 html.tg-native-fullscreen.tg-upgrade-win body{background:#461f80}
 html.tg-native-fullscreen.tg-upgrade-win .shell{background:var(--nu-win-background)}
-html.tg-native-fullscreen.tg-upgrade-win #fc-screen.nu-mode:has(.nu-success){background:transparent}
+/* V10.8.4: opaque result surface above the main menu, including native fullscreen. */
+html.tg-native-fullscreen.tg-upgrade-win #fc-screen.nu-mode:has(.nu-success){
+ background-color:#462080;background-image:var(--nu-win-background);
+}
+#fc-screen.nu-mode:has(.nu-success){background-color:#462080}
+#fc-screen .nu-result.nu-success{background:var(--nu-win-background);isolation:isolate}
+html.tg-upgrade-win .shell>.panel,
+html.tg-upgrade-win .shell>.bottom{visibility:hidden;pointer-events:none}
+.shell:has(#fc-screen.nu-mode:not([hidden]) .nu-success)>.panel,
+.shell:has(#fc-screen.nu-mode:not([hidden]) .nu-success)>.bottom{visibility:hidden;pointer-events:none}
 html.tg-native-fullscreen.tg-upgrade-win .shell>.header{
  background:rgba(70,31,128,.68);
  -webkit-backdrop-filter:blur(22px) saturate(125%);backdrop-filter:blur(22px) saturate(125%);

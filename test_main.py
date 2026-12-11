@@ -16,7 +16,7 @@ def signed(uid=1):
     check="\n".join(f"{k}={v}" for k,v in sorted(d.items()))
     key=hmac.new(b"WebAppData",b"test-token",hashlib.sha256).digest()
     d["hash"]=hmac.new(key,check.encode(),hashlib.sha256).hexdigest()
-    return {"X-Telegram-Init-Data":urlencode(d)}
+    return {"X-Telegram-Init-Data":urlencode(d),"X-Neon-Storage-Version":"110"}
 
 
 class Tests(unittest.TestCase):
@@ -165,3 +165,24 @@ class Tests(unittest.TestCase):
             self.assertEqual(next_day.json["stars"],40000)
             self.assertEqual(next_day.json["revision"],4)
             self.assertFalse(next_day.json["available"])
+
+    def test_v110_reset_old_gifts_once(self):
+        url="/api/v108/player"
+        h=signed(93)
+        self.c.get(url,headers=h)
+        data={"revision":0,"stars":500,"tickets":10,"lastDaily":0,"subscribed":False,"taskClaimed1000":False,
+              "inventory":[{"gift_id":str(uuid.uuid4()),"image":"assets/gifts/a.png","name":"Gift","price":100}]}
+        self.assertEqual(self.c.put(url,json=data,headers=h).status_code,200)
+        with main.players.connect() as db:
+            db.execute("DELETE FROM player_migrations WHERE name=?",("reset_pre_v110_gifts",))
+        state=self.c.get(url,headers=h).json
+        self.assertEqual(state["inventory"],[])
+        self.assertEqual(state["stars"],500)
+        self.assertEqual(state["tickets"],10)
+        self.assertEqual(state["revision"],2)
+        stale=dict(h)
+        stale.pop("X-Neon-Storage-Version")
+        data["revision"]=2
+        self.assertEqual(self.c.put(url,json=data,headers=stale).status_code,409)
+        self.assertEqual(self.c.put(url,json=data,headers=h).status_code,200)
+        self.assertEqual(len(self.c.get(url,headers=h).json["inventory"]),1)

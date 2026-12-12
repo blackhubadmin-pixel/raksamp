@@ -274,9 +274,17 @@ def main():
     if url.scheme != "https" or not url.hostname:
         raise SystemExit("Укажи публичный HTTPS WEBAPP_URL.")
     init_db()
-    with players.connect():
-        pass
-    log.info("NEON CASE v11.0 | HTTP port %s | player storage initialized", os.getenv("PORT", "8000"))
+    player_path = Path(players.path()).expanduser().resolve()
+    existed = player_path.is_file()
+    if not existed:
+        log.warning("PLAYERS DB: file not found at %s; creating new storage. Check persistent disk / PLAYERS_DB_PATH if restoring a previous deployment.", player_path)
+    with players.connect() as db:
+        count = db.execute("SELECT COUNT(*) FROM players").fetchone()[0]
+        gifts = db.execute("SELECT COUNT(*) FROM player_gifts").fetchone()[0]
+    log.info("PLAYERS DB: %s | existing=%s | players=%s | gifts=%s", player_path, existed, count, gifts)
+    if not os.getenv("PLAYERS_DB_PATH"):
+        log.warning("PLAYERS_DB_PATH is unset; confirm that the current SQLite directory survives BotHost repository updates.")
+    log.info("NEON CASE v11.0.9 | HTTP port %s | player storage initialized", os.getenv("PORT", "8000"))
     Thread(target=bot_loop,daemon=True).start()
     serve(app,host="0.0.0.0",port=int(os.getenv("PORT","8000")),threads=4)
 

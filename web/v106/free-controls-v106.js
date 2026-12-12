@@ -102,7 +102,8 @@ let upgradeStake=[],upgradeTarget=null,upgradeResult=null,upgradeOrigin='home';
 const upValid=p=>p&&typeof p.image==='string'&&p.image.startsWith('assets/')&&Number.isSafeInteger(Number(p.price))&&Number(p.price)>0;
 const upSum=()=>upgradeStake.reduce((sum,i)=>sum+Number(state.inventory[i]?.price||0),0);
 const upEligible=(sum,p)=>sum>0&&upValid(p)&&sum*5<=Number(p.price)*4;
-const upChance=()=>upgradeTarget&&upEligible(upSum(),upgradeTarget)?upSum()/Number(upgradeTarget.price)*100:0;
+const upOverride=()=>{const value=window.NeonUpgradeChance?.();return Number.isInteger(value)&&value>=0&&value<=100?value:null};
+const upChance=()=>upgradeTarget&&upEligible(upSum(),upgradeTarget)?(upOverride()??upSum()/Number(upgradeTarget.price)*100):0;
 const upTypes=[['regular','Обычные'],['onyx_black','Onyx Black'],['black','Black']];
 function upType(p){
  const value=String(p.variant||p.backdrop||'').toLowerCase().replace(/[_-]/g,' ').trim();
@@ -129,7 +130,7 @@ function startUpgrade(index=null){
 function renderUpgrade(){
  upgradeStake=upgradeStake.filter(i=>upValid(state.inventory[i])).slice(0,5);
  const sum=upSum();if(!upEligible(sum,upgradeTarget))upgradeTarget=null;
- const chance=upChance(),risk=chance>0?(chance>=65?'Хороший шанс':chance>=35?'Умеренный риск':'Высокий риск'):'';
+ const chance=upChance(),override=upOverride(),risk=override!==null?'Тестовый шанс задан администратором':chance>0?(chance>=65?'Хороший шанс':chance>=35?'Умеренный риск':'Высокий риск'):'';
  const arc=chance*3.6;
  const left=upgradeStake.map(i=>upItem(state.inventory[i],'nu-remove',i)).join('')+(upgradeStake.length<5?upPlus('Ставка','nu-stake'):'');
  const label=!sum?'Выбрать свой подарок':!upgradeTarget?'Выбрать цель':'Улучшить';
@@ -172,8 +173,8 @@ function upgradeRun(){
  if(!upgradeStake.length){upgradePicker();return}
  if(!upgradeTarget){upgradePicker(true);return}
  const chance=upChance(),target=upgradeTarget;
- if(!chance||chance>80||upgradeStake.length>5||new Set(upgradeStake).size!==upgradeStake.length||!upgradeStake.every(i=>upValid(state.inventory[i])))return;
- const random=Math.random(),success=random<chance/100;
+ if(!upEligible(upSum(),target)||!Number.isFinite(chance)||chance<0||chance>(upOverride()===null?80:100)||upgradeStake.length>5||new Set(upgradeStake).size!==upgradeStake.length||!upgradeStake.every(i=>upValid(state.inventory[i])))return;
+ const random=Math.random(),success=chance===100||(chance>0&&random<chance/100);
  // Demo-only inventory, resolve once before playing the animation.
  const indices=upgradeStake.slice().sort((a,b)=>b-a);
  for(const i of indices)state.inventory.splice(i,1);
@@ -184,7 +185,7 @@ function upgradeRun(){
  spinning=true;screen.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.fc!=='back');
  const orbit=screen.querySelector('.nu-pointer-orbit');
  const width=chance*3.6;
- const stop=success?180-width/2+(random/(chance/100))*width:(180+width/2+((random-chance/100)/(1-chance/100))*(360-width))%360;
+ const stop=chance===100?random*360:chance===0?random*360:success?180-width/2+(random/(chance/100))*width:(180+width/2+((random-chance/100)/(1-chance/100))*(360-width))%360;
  let done=false;
  function finish(show){if(done)return;done=true;leaveSpin=null;finishSpin=null;cancelMotion();spinning=false;if(show)showUpgradeResult()}
  leaveSpin=()=>finish(false);

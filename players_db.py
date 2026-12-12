@@ -159,7 +159,7 @@ class PlayerDB:
     def set_upgrade_chance(self, admin_id, message_id, uid, chance):
         if any(type(v) is not int or not 0 < v <= MAX_SAFE for v in (admin_id,message_id,uid)):
             raise ValueError("Invalid admin action identity")
-        if chance is not None and (type(chance) is not int or not 0 <= chance <= 100):
+        if chance is not None and (type(chance) is not int or chance != 100):
             raise ValueError("Invalid demo chance")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -181,7 +181,7 @@ class PlayerDB:
     @staticmethod
     def upgrade_chance(db,uid):
         row=db.execute("SELECT chance FROM demo_upgrade_chances WHERE telegram_id=?",(uid,)).fetchone()
-        return row["chance"] if row else None
+        return 100 if row and row["chance"] == 100 else None
 
     @staticmethod
     def read(db,uid):

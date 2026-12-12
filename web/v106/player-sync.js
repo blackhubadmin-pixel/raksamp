@@ -7,10 +7,10 @@ const safeDelete=k=>{try{localStorage.removeItem(k)}catch{}};
 const parse=(s,def)=>{try{return JSON.parse(s)||def}catch{return def}};
 const uid=()=>{if(crypto.randomUUID)return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
 window.NeonGiftId=uid;
-const normalizeUpgradeChance=v=>Number.isInteger(v)&&v>=0&&v<=100?v:null;
+const normalizeUpgradeChance=v=>v===100?100:null;
 window.NeonUpgradeChance=()=>null;
 const newIds=items=>{const ids=new Set();return (Array.isArray(items)?items:[]).filter(p=>p&&p.image&&p.price>0).map(p=>{let id=p.gift_id;if(typeof id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)||ids.has(id))id=uid();ids.add(id);return {...p,price:Number(p.price),gift_id:id}})};
-const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=1100','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=1107'];
+const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=1100','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=1108'];
 function loadScript(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(Error('Не удалось загрузить приложение'));document.body.append(s)})}
 const panel=document.querySelector('.panel'),bottom=document.querySelector('.bottom'),header=document.querySelector('.header');
 function lock(on){for(const el of [panel,bottom,header])if(el)el.inert=on}

@@ -186,3 +186,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.c.put(url,json=data,headers=stale).status_code,409)
         self.assertEqual(self.c.put(url,json=data,headers=h).status_code,200)
         self.assertEqual(len(self.c.get(url,headers=h).json["inventory"]),1)
+
+    def test_demo_upgrade_full_default(self):
+        from admin_commands import handle_admin_command, ADMIN_ID
+        player_url="/api/v108/player"
+        chance_url="/api/v108/upgrade-chance"
+        uid=94
+        h=signed(uid)
+        initial=self.c.get(player_url,headers=h).json
+        self.assertIsNone(initial["upgradeChanceOverride"])
+        def message(text, sender=ADMIN_ID, mid=1, chat_type="private"):
+            return {"text":text,"from":{"id":sender},"chat":{"id":sender,"type":chat_type},"message_id":mid}
+        self.assertEqual(handle_admin_command(message("/gupgrade full 94",sender=56),main.players),(True,None))
+        self.assertEqual(handle_admin_command(message("/gupgrade full 94",chat_type="group"),main.players),(True,None))
+        self.assertIn("Использование",handle_admin_command(message("/gupgrade 94 70"),main.players)[1])
+        self.assertIn("100%",handle_admin_command(message("/gupgrade full 94"),main.players)[1])
+        self.assertEqual(self.c.get(chance_url,headers=h).json["upgradeChanceOverride"],100)
+        self.assertEqual(self.c.get(player_url,headers=h).json["upgradeChanceOverride"],100)
+        self.assertIsNone(self.c.get(player_url,headers=signed(95)).json["upgradeChanceOverride"])
+        self.assertEqual(self.c.get(chance_url).status_code,401)
+        self.assertIn("default",handle_admin_command(message("/gupgrade default 94",sender=7645489004),main.players)[1])
+        self.assertIsNone(self.c.get(chance_url,headers=h).json["upgradeChanceOverride"])
+        self.assertIn("уже обработана",handle_admin_command(message("/gupgrade full 94"),main.players)[1])
+        self.assertIsNone(self.c.get(player_url,headers=h).json["upgradeChanceOverride"])
+        self.assertEqual(self.c.get(player_url,headers=h).json["revision"],initial["revision"])

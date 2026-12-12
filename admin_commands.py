@@ -12,7 +12,8 @@ def handle_admin_command(message, players):
     if not isinstance(text, str):
         return False, None
     parts = text.split()
-    if not parts or parts[0].split("@", 1)[0].lower() != "/gstars":
+    command = parts[0].split("@", 1)[0].lower() if parts else ""
+    if command not in ("/gstars", "/gupgrade"):
         return False, None
     chat = message.get("chat") or {}
     sender = message.get("from") or {}
@@ -20,6 +21,32 @@ def handle_admin_command(message, players):
             or sender["id"] not in ADMIN_IDS or chat.get("id") != sender["id"]
             or sender.get("is_bot")):
         return True, None
+    if command == "/gupgrade":
+        usage = "Использование: /gupgrade TELEGRAM_ID 0–100 или off (DEMO)"
+        if len(parts) != 3 or not re.fullmatch(r"[0-9]{1,16}",parts[1]):
+            return True, usage
+        uid = int(parts[1])
+        if not 1 <= uid <= MAX_UID:
+            return True, usage
+        raw = parts[2].lower()
+        if raw == "off":
+            chance = None
+        elif re.fullmatch(r"[0-9]{1,3}",raw) and 0 <= int(raw) <= 100:
+            chance = int(raw)
+        else:
+            return True, usage
+        mid = message.get("message_id")
+        if type(mid) is not int or mid <= 0:
+            return True, "Не удалось определить ID команды. Отправь её заново."
+        result = players.set_upgrade_chance(sender["id"],mid,uid,chance)
+        if result["status"] == "missing":
+            return True, "Игрок не найден. Сначала ему нужно открыть бота."
+        if result["status"] == "conflict":
+            return True, "Команда с таким ID уже обработана."
+        if result["status"] == "duplicate":
+            return True, "Эта команда уже обработана."
+        label = "обычный расчёт шанса" if chance is None else f"{chance}% (тестовый режим)"
+        return True, f"Шанс апгрейда: {label}\nTelegram ID: {uid}\nИгроку нужно переоткрыть Mini App."
     usage = "Использование: /gstars TELEGRAM_ID КОЛИЧЕСТВО\nОт 1 до 2 100 000 000 тестовых звёзд за команду."
     if len(parts) != 3 or not re.fullmatch(r"[0-9]{1,16}", parts[1]) or not re.fullmatch(r"[0-9]{1,10}", parts[2]):
         return True, usage

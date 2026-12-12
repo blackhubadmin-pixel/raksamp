@@ -83,6 +83,18 @@ class PlayerDB:
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY(telegram_id,day)
             );
+            CREATE TABLE IF NOT EXISTS demo_upgrade_chances(
+                telegram_id INTEGER PRIMARY KEY REFERENCES players(telegram_id) ON DELETE CASCADE,
+                chance INTEGER NOT NULL CHECK(chance BETWEEN 0 AND 100)
+            );
+            CREATE TABLE IF NOT EXISTS demo_upgrade_audit(
+                admin_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                telegram_id INTEGER NOT NULL REFERENCES players(telegram_id),
+                chance INTEGER CHECK(chance BETWEEN 0 AND 100),
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY(admin_id,message_id)
+            );
             CREATE TABLE IF NOT EXISTS player_migrations(
                 name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL
             );
@@ -144,6 +156,33 @@ class PlayerDB:
                 VALUES(?,?,?,?,?,?)""", (admin_id,message_id,uid,amount,balance,int(time.time())))
             return {"status":"ok","balance":balance}
 
+    def set_upgrade_chance(self, admin_id, message_id, uid, chance):
+        if any(type(v) is not int or not 0 < v <= MAX_SAFE for v in (admin_id,message_id,uid)):
+            raise ValueError("Invalid admin action identity")
+        if chance is not None and (type(chance) is not int or not 0 <= chance <= 100):
+            raise ValueError("Invalid demo chance")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old=db.execute("SELECT telegram_id,chance FROM demo_upgrade_audit WHERE admin_id=? AND message_id=?",
+                           (admin_id,message_id)).fetchone()
+            if old:
+                return {"status":"duplicate" if old["telegram_id"]==uid and old["chance"]==chance else "conflict"}
+            if not db.execute("SELECT 1 FROM players WHERE telegram_id=?",(uid,)).fetchone():
+                return {"status":"missing"}
+            if chance is None:
+                db.execute("DELETE FROM demo_upgrade_chances WHERE telegram_id=?",(uid,))
+            else:
+                db.execute("""INSERT INTO demo_upgrade_chances(telegram_id,chance) VALUES(?,?)
+                    ON CONFLICT(telegram_id) DO UPDATE SET chance=excluded.chance""",(uid,chance))
+            db.execute("INSERT INTO demo_upgrade_audit(admin_id,message_id,telegram_id,chance,created_at) VALUES(?,?,?,?,?)",
+                       (admin_id,message_id,uid,chance,int(time.time())))
+            return {"status":"ok"}
+
+    @staticmethod
+    def upgrade_chance(db,uid):
+        row=db.execute("SELECT chance FROM demo_upgrade_chances WHERE telegram_id=?",(uid,)).fetchone()
+        return row["chance"] if row else None
+
     @staticmethod
     def read(db,uid):
         p = db.execute("SELECT * FROM players WHERE telegram_id=?", (uid,)).fetchone()
@@ -157,7 +196,7 @@ class PlayerDB:
         return {"telegram_id":uid,"username":p["username"],"revision":p["revision"],
                 "stars":p["stars"],"tickets":p["tickets"],"lastDaily":p["last_daily"],
                 "subscribed":bool(p["subscribed"]),"taskClaimed1000":bool(p["task_claimed"]),
-                "inventory":gifts,"demo":True}
+                "inventory":gifts,"upgradeChanceOverride":PlayerDB.upgrade_chance(db,uid),"demo":True}
 
     @staticmethod
     def validate(data):
@@ -208,6 +247,15 @@ class PlayerDB:
                 "max_amount":MAX_TOPUP,"reset_at":reset,"server_time":int(now)}
 
     def routes(self,app,verify):
+        @app.route("/api/v108/upgrade-chance",methods=["GET"])
+        def demo_upgrade_chance():
+            try:
+                uid,username=verify(request.headers.get("X-Telegram-Init-Data",""))
+            except (ValueError,KeyError,TypeError,OverflowError):
+                return jsonify(error="Открой Mini App через Telegram"),401
+            with self.connect() as db:
+                return jsonify(upgradeChanceOverride=self.upgrade_chance(db,uid),demo=True)
+
         @app.errorhandler(sqlite3.Error)
         def database_error(error):
             logging.getLogger("neon-case").exception("SQLite operation failed")

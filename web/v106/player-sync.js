@@ -10,7 +10,7 @@ window.NeonGiftId=uid;
 const normalizeUpgradeChance=v=>v===100?100:null;
 window.NeonUpgradeChance=()=>null;
 const newIds=items=>{const ids=new Set();return (Array.isArray(items)?items:[]).filter(p=>p&&p.image&&p.price>0).map(p=>{let id=p.gift_id;if(typeof id!=='string'||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)||ids.has(id))id=uid();ids.add(id);return {...p,price:Number(p.price),gift_id:id}})};
-const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=1100','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=1108'];
+const scripts=['app.js?v=108','gifts.js?v=7','topup.js?v=1100','free-data.js?v=9','paid-data.js?v=10','win-names-v105.js','free-controls-v106.js?v=1109'];
 function loadScript(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(Error('Не удалось загрузить приложение'));document.body.append(s)})}
 const panel=document.querySelector('.panel'),bottom=document.querySelector('.bottom'),header=document.querySelector('.header');
 function lock(on){for(const el of [panel,bottom,header])if(el)el.inert=on}
@@ -36,7 +36,7 @@ async function start(){
  // Remove legacy local progress and drafts; never import them into the server database.
  try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k===BAL||k===FREE||k==='neon-v109-legacy-claimed'||k?.startsWith('neon-player-draft-v109:'))safeDelete(k)}}catch{}
  if(!init){
-  const preview=new Map();window.NeonPlayerStore={getItem:k=>preview.get(k)??null,setItem:(k,v)=>preview.set(k,v)};
+  throw Error('Нет авторизации Telegram. Открой приложение кнопкой в боте, чтобы загрузить свой баланс и инвентарь');
  }else{
   status('Загрузка тестового инвентаря…');
   const remote=await api('GET');

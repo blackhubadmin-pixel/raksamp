@@ -102,7 +102,7 @@ let upgradeStake=[],upgradeTarget=null,upgradeResult=null,upgradeOrigin='home';
 const upValid=p=>p&&typeof p.image==='string'&&p.image.startsWith('assets/')&&Number.isSafeInteger(Number(p.price))&&Number(p.price)>0;
 const upSum=()=>upgradeStake.reduce((sum,i)=>sum+Number(state.inventory[i]?.price||0),0);
 const upEligible=(sum,p)=>sum>0&&upValid(p)&&sum*5<=Number(p.price)*4;
-const upOverride=()=>{const value=window.NeonUpgradeChance?.();return Number.isInteger(value)&&value>=0&&value<=100?value:null};
+const upOverride=()=>{const value=window.NeonUpgradeChance?.();return value===100?100:null};
 const upChance=()=>upgradeTarget&&upEligible(upSum(),upgradeTarget)?(upOverride()??upSum()/Number(upgradeTarget.price)*100):0;
 const upTypes=[['regular','Обычные'],['onyx_black','Onyx Black'],['black','Black']];
 function upType(p){
@@ -130,7 +130,7 @@ function startUpgrade(index=null){
 function renderUpgrade(){
  upgradeStake=upgradeStake.filter(i=>upValid(state.inventory[i])).slice(0,5);
  const sum=upSum();if(!upEligible(sum,upgradeTarget))upgradeTarget=null;
- const chance=upChance(),override=upOverride(),risk=override!==null?'Тестовый шанс задан администратором':chance>0?(chance>=65?'Хороший шанс':chance>=35?'Умеренный риск':'Высокий риск'):'';
+ const chance=upChance(),override=upOverride(),risk=override!==null?'Гарантированный успех (DEMO)':chance>0?(chance>=65?'Хороший шанс':chance>=35?'Умеренный риск':'Высокий риск'):'';
  const arc=chance*3.6;
  const left=upgradeStake.map(i=>upItem(state.inventory[i],'nu-remove',i)).join('')+(upgradeStake.length<5?upPlus('Ставка','nu-stake'):'');
  const label=!sum?'Выбрать свой подарок':!upgradeTarget?'Выбрать цель':'Улучшить';

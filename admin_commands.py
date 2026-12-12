@@ -22,19 +22,18 @@ def handle_admin_command(message, players):
             or sender.get("is_bot")):
         return True, None
     if command == "/gupgrade":
-        usage = "Использование: /gupgrade TELEGRAM_ID 0–100 или off (DEMO)"
-        if len(parts) != 3 or not re.fullmatch(r"[0-9]{1,16}",parts[1]):
+        usage = "Использование: /gupgrade full TELEGRAM_ID или /gupgrade default TELEGRAM_ID (DEMO)"
+        if len(parts) != 3:
             return True, usage
-        uid = int(parts[1])
+        mode, raw_uid = parts[1].lower(), parts[2]
+        if mode not in ("full","default") and raw_uid.lower() in ("full","default"):
+            mode, raw_uid = raw_uid.lower(), parts[1]
+        if mode not in ("full","default") or not re.fullmatch(r"[0-9]{1,16}",raw_uid):
+            return True, usage
+        uid = int(raw_uid)
         if not 1 <= uid <= MAX_UID:
             return True, usage
-        raw = parts[2].lower()
-        if raw == "off":
-            chance = None
-        elif re.fullmatch(r"[0-9]{1,3}",raw) and 0 <= int(raw) <= 100:
-            chance = int(raw)
-        else:
-            return True, usage
+        chance = 100 if mode == "full" else None
         mid = message.get("message_id")
         if type(mid) is not int or mid <= 0:
             return True, "Не удалось определить ID команды. Отправь её заново."
@@ -45,7 +44,7 @@ def handle_admin_command(message, players):
             return True, "Команда с таким ID уже обработана."
         if result["status"] == "duplicate":
             return True, "Эта команда уже обработана."
-        label = "обычный расчёт шанса" if chance is None else f"{chance}% (тестовый режим)"
+        label = "default — обычные шансы" if chance is None else "full — 100% (DEMO)"
         return True, f"Шанс апгрейда: {label}\nTelegram ID: {uid}\nИгроку нужно переоткрыть Mini App."
     usage = "Использование: /gstars TELEGRAM_ID КОЛИЧЕСТВО\nОт 1 до 2 100 000 000 тестовых звёзд за команду."
     if len(parts) != 3 or not re.fullmatch(r"[0-9]{1,16}", parts[1]) or not re.fullmatch(r"[0-9]{1,10}", parts[2]):

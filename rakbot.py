@@ -2196,7 +2196,12 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         styling_drive.last_detail = detail
                         tutorial_trace.append("Стайлинг: " + detail)
                         record_test_event("styling_drive", state=state, detail=detail,
-                                          index=styling_drive.index, lines=styling_drive.line_index)
+                                          index=styling_drive.index, lines=styling_drive.line_index,
+                                          paint_sent=styling_drive.paint_sent,
+                                          paint_closed=styling_drive.paint_closed,
+                                          exit_seen=styling_drive.exit_seen,
+                                          after_call_answered=styling_drive.after_call_answered,
+                                          after_lines=styling_drive.after_line_index)
                 except Exception as exc:
                     styling_drive.error = type(exc).__name__
                     tutorial_walk_state = "styling_failed"

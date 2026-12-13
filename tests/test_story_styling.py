@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import Mock
-from story_styling import StylingDrive, ROUTE, DESTINATION, is_task
+from story_styling import (StylingDrive, ROUTE, DESTINATION, is_task,
+                           free_tutorial_menu, PAINT, AFTER_PAINT_LINES)
 
 class StylingTests(unittest.TestCase):
     def test_exact_task(self):
@@ -44,6 +45,43 @@ class StylingTests(unittest.TestCase):
         d.ui(28, {"o":1}, 15, 1, (1000,1502,1497))
         self.assertTrue(d.garage_seen)
         self.assertEqual(d.tick(api,session,{},True,False,16)[0],"styling_inside")
+
+    def test_paint_and_after_call(self):
+        d = StylingDrive()
+        d.quest("Отправиться в Стайлинг-центр")
+        d.arrival_seen = True
+        api, session = Mock(), Mock()
+        api.is_connected.return_value = True
+        api.getbotinterior.return_value = 1
+        session.send_json.return_value = True
+        menu = {"o":1,"w":0,"m":200,"n":"Chevrolet Niva","s":485,"j":0}
+        self.assertTrue(free_tutorial_menu(menu))
+        self.assertFalse(free_tutorial_menu(dict(menu,w=1)))
+        self.assertFalse(free_tutorial_menu(dict(menu,price=50)))
+        self.assertFalse(free_tutorial_menu(dict(menu,n="Other")))
+        d.ui(28,dict(menu,w=1),0,1,(1000,1502,1497))
+        d.tick(api,session,{},True,False,10)
+        session.send_json.assert_not_called()
+        d.ui(28,menu,11,1,(1000,1502,1497))
+        d.tick(api,session,{},True,False,14)
+        session.send_json.assert_called_once_with(28, PAINT, packet_name="interface_tutorial_paint")
+        d.tick(api,session,{},True,False,15)
+        self.assertEqual(session.send_json.call_count,1)
+        d.ui(28,{"c":1},16,1,(1000,1502,1497))
+        d.ui(65,{"o":1,"t":2,"h":"Дядя Слава","b":"Ответить"},17,1,DESTINATION)
+        d.tick(api,session,{},True,False,18)
+        self.assertEqual(session.send_json.call_count,1)
+        api.getbotinterior.return_value = 0
+        d.tick(api,session,{},False,False,19)
+        session.send_json.assert_called_with(65,{"b":1,"t":2},packet_name="interface_call_notification_response")
+        for idx,line in enumerate(AFTER_PAINT_LINES):
+            now = 20 + idx * 6
+            d.ui(114,{"o":1,"d":5,"t":line},now,0,DESTINATION)
+            d.tick(api,session,{},False,False,now+5)
+            session.send_json.assert_called_with(114,{"c":1},packet_name="interface_npc_dialog_response")
+        self.assertEqual(d.after_line_index,3)
+        d.quest("Ехать на заправку")
+        self.assertFalse(d.active)
 
 if __name__ == "__main__":
     unittest.main()

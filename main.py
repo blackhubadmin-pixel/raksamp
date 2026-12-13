@@ -3558,7 +3558,7 @@ def tutorial_summary(details, enabled):
         "engine_wait_driver": "⏳ Ожидание состояния водителя",
         "engine_wait_npc": "⏳ Ожидание закрытия NPC",
         "engine_wait_match": "⏳ Формат уведомления о запуске не подтверждён",
-        "engine_start_requested": "🔑 Запуск двигателя запрошен",
+        "engine_start_requested": "🔑 Команда /e отправлена; ждём следующее задание",
         "engine_start_failed": "⚠️ Ошибка подтверждения запуска двигателя",
         "car_hint_wait": "⏳ Закрытие обучения посадке в авто",
         "car_hint_failed": "⚠️ Не закрылась подсказка о посадке",

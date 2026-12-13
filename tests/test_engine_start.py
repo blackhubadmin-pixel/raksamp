@@ -50,5 +50,29 @@ class EngineStartTests(unittest.TestCase):
         api.send_call_notification_response.assert_called_once_with(notification_type=7, button=1)
 
 
+
+
+
+class EngineCommandTests(unittest.TestCase):
+    def test_exact_task_driver_only(self):
+        from story_live import execute_engine_command
+        api = Mock()
+        api.is_connected.return_value = True
+        api.getbotsyncstate.return_value = 'vehicle'
+        self.assertTrue(execute_engine_command(api, 'Заведите двигатель автомобиля'))
+        api.sendchat.assert_called_once_with('/e')
+
+    def test_not_other_tasks_or_on_foot(self):
+        from story_live import execute_engine_command
+        api = Mock()
+        api.is_connected.return_value = True
+        api.getbotsyncstate.return_value = 'vehicle'
+        for task in ('Сесть в “ласточку” дяди Славы', 'Отправиться в магазин 24/7', 'Купить аптечку'):
+            self.assertFalse(execute_engine_command(api, task))
+        api.getbotsyncstate.return_value = 'onfoot'
+        self.assertFalse(execute_engine_command(api, 'Заведите двигатель автомобиля'))
+        api.sendchat.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

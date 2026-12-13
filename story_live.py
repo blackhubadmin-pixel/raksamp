@@ -195,3 +195,21 @@ def execute_engine(api, action):
     else:
         return False
     return True
+
+
+def engine_command_task(task):
+    """Only explicit engine-start quests, never driving or entering a car."""
+    return norm(task) in (
+        'заведите двигатель автомобиля', 'завести двигатель автомобиля',
+        'заведите двигатель', 'завести двигатель',
+        'запустите двигатель автомобиля', 'запустить двигатель автомобиля',
+        'запустите двигатель', 'запустить двигатель', 'завести автомобиль',
+        'завести мотор',
+    )
+
+
+def execute_engine_command(api, task):
+    if not engine_command_task(task) or not api.is_connected() or api.getbotsyncstate() != 'vehicle':
+        return False
+    api.sendchat('/e')
+    return True

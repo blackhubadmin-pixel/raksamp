@@ -1449,7 +1449,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     live_food_action = None
     live_action_attempts = set()
     rental_answered = None
-    engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False}
+    engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False, "command_sent": False}
     vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
     kiosk_hint_attempts = 0
@@ -1837,7 +1837,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 return_wait_reason = None
                 if tutorial_test:
                     if normalize(task) == "подойти к парковке автомобилей":
-                        engine_prompt.update(data=None, source=None, received_at=0.0, sent=False)
+                        engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
                         rental_answered = None
                         vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
                     live_food_action = None
@@ -2111,46 +2111,36 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if tutorial_walk_state == "manual_stage" or not api.is_connected():
                 return False
             car_task = story_live.slava_car_task(tutorial_task)
-            if (story_live.engine_task(tutorial_task) and api.getbotsyncstate() == "vehicle"
-                    and not tutorial_npc and not npc_keys and not vehicle_hint["open"]):
-                action = story_live.engine_notification(tutorial_task, engine_prompt["data"], engine_prompt["source"])
-                if action is not None and not engine_prompt["sent"] and time.monotonic() - engine_prompt["received_at"] <= 30:
-                    engine_prompt["sent"] = True
-                    tutorial_walk_attempted = True
-                    tutorial_walk_state = "engine_start_requested"
-                    try:
-                        sent = story_live.execute_engine(api, action)
-                        if not sent:
-                            tutorial_walk_state = "engine_start_failed"
-                        tutorial_trace.append("Двигатель: подтверждение уведомления отправлено; ждём смену задания" if sent
-                                              else "Двигатель: подтверждение не отправлено")
-                        record_test_event("engine_start", notification_type=action.value, dispatched=sent)
-                    except Exception as exc:
-                        tutorial_walk_state = "engine_start_failed"
-                        tutorial_trace.append("Двигатель: ошибка " + type(exc).__name__)
-                        record_test_event("engine_start_error", error=type(exc).__name__)
-                    return True
-            if (story_live.engine_task(tutorial_task) and not car_task
-                    and not vehicle_hint["open"] and tutorial_walk_state not in ("engine_start_requested", "engine_start_failed")):
+            engine_task = story_live.engine_command_task(tutorial_task)
+            if engine_task and not vehicle_hint["open"]:
                 tutorial_walk_attempted = True
+                if engine_prompt["command_sent"]:
+                    return True  # Never send /e twice: it can toggle the engine off.
                 if api.getbotsyncstate() != "vehicle":
                     state, reason = "engine_wait_driver", "ожидается синхронизация водителя"
                 elif tutorial_npc or npc_keys:
                     state, reason = "engine_wait_npc", "ожидается закрытие NPC"
-                elif engine_prompt["data"] is None:
-                    state, reason = "engine_wait_prompt", "ожидается уведомление о запуске"
-                elif story_live.engine_notification(tutorial_task, engine_prompt["data"], engine_prompt["source"]) is None:
-                    state, reason = "engine_wait_match", "получено уведомление другого или неподтверждённого формата"
-                elif engine_prompt["sent"]:
-                    state, reason = "engine_start_requested", "подтверждение уже отправлено"
                 else:
-                    state, reason = "engine_wait_prompt", "уведомление устарело"
+                    engine_prompt["command_sent"] = True
+                    tutorial_walk_state = "engine_start_requested"
+                    try:
+                        sent = story_live.execute_engine_command(api, tutorial_task)
+                        if not sent:
+                            tutorial_walk_state = "engine_start_failed"
+                        tutorial_trace.append("Двигатель: команда /e отправлена; ждём смену задания" if sent
+                                              else "Двигатель: команда /e не отправлена")
+                        record_test_event("engine_command", dispatched=sent)
+                    except Exception as exc:
+                        tutorial_walk_state = "engine_start_failed"
+                        tutorial_trace.append("Двигатель: ошибка /e: " + type(exc).__name__)
+                        record_test_event("engine_command_error", error=type(exc).__name__)
+                    return True
                 if tutorial_walk_state != state:
                     tutorial_walk_state = state
                     tutorial_trace.append("Двигатель: " + reason)
                     record_test_event("engine_wait", state=state, reason=reason)
                 return True
-            if vehicle_hint["open"] and (car_task or normalize(tutorial_task) == "подойти к парковке автомобилей"):
+            if vehicle_hint["open"] and (car_task or engine_task or normalize(tutorial_task) == "подойти к парковке автомобилей"):
                 tutorial_walk_attempted = True
                 now = time.monotonic()
                 if vehicle_hint["queued"] and now >= vehicle_hint["next_at"] and frozen is not True:
@@ -2463,7 +2453,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
             slava_previous_point = return_wait_reason = None
             rental_answered = None
-            engine_prompt.update(data=None, source=None, received_at=0.0, sent=False)
+            engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
             vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0
             kiosk_hint_next_at = 0.0
@@ -2779,7 +2769,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 ) if tutorial else None,
                 "tutorial": ((tutorial_walk_state if tutorial_walk_attempted else
                               "car_wait_assignment" if tutorial_test and story_live.slava_car_task(tutorial_task) else
-                              "engine_wait_prompt" if tutorial_test and story_live.engine_task(tutorial_task) else
+                              "engine_wait_driver" if tutorial_test and story_live.engine_command_task(tutorial_task) else
                               "waiting_checkpoint" if normalize(tutorial_task) in WALK_TASKS else
                               "manual_stage" if tutorial_task else "waiting_quest") if tutorial else
                              "skip_error" if tutorial_skip_error else

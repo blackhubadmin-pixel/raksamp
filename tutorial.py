@@ -42,7 +42,8 @@ def walk_target(task, checkpoint, position, sync_state, frozen):
     if not all(type(v) in (float, int) and math.isfinite(v) for v in (*position, *point)):
         return None
     distance = math.dist(position, point)
-    if not 1.0 < distance <= 40 or abs(position[2] - point[2]) > 4:
+    max_distance = 100 if normalize(task) == "вернуться к дяде славе" else 40
+    if not 1.0 < distance <= max_distance or abs(position[2] - point[2]) > 4:
         return None
     return point
 
@@ -79,6 +80,29 @@ def slava_map_target(task, icons, labels, position, sync_state, frozen):
     # Test the marker itself on the first approach; preserve the return route.
     target = marker if normalize(task) == "подойти к дяде славе" else (label[0], label[1], marker[2])
     return walk_target(task, target, position, sync_state, frozen)
+
+
+def slava_return_target(task, icons, labels, position, sync_state, frozen, previous_point=None):
+    """Prefer a live NPC marker; if its label is out of range, match the
+    current marker to the NPC point confirmed earlier in this session."""
+    if normalize(task) != "вернуться к дяде славе":
+        return None
+    match = slava_marker(icons, labels)
+    if match is not None:
+        return walk_target(task, match[0], position, sync_state, frozen)
+    if not isinstance(previous_point, (tuple, list)) or len(previous_point) != 3:
+        return None
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in previous_point):
+        return None
+    candidates = []
+    for marker in icons.values():
+        point = marker.get("position")
+        if (marker.get("type") == 85 and marker.get("style") == 0
+                and isinstance(point, (tuple, list)) and len(point) == 3
+                and all(type(v) in (int, float) and math.isfinite(v) for v in point)
+                and math.dist(previous_point, point) <= 4):
+            candidates.append(point)
+    return walk_target(task, candidates[0], position, sync_state, frozen) if len(candidates) == 1 else None
 
 
 def slava_interaction_ready(task, icons, labels, position):

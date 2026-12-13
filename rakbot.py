@@ -31,7 +31,7 @@ import story_live
 import story_dialogs
 from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
                       normalize, npc_answer, slava_interaction_ready,
-                      slava_map_target, walk_target)
+                      slava_map_target, slava_marker, slava_return_target, walk_target)
 
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
@@ -1442,6 +1442,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     tutorial_interaction_attempted = False
     tutorial_walk_state = "waiting_checkpoint"
     tutorial_last_point = None
+    slava_previous_point = None
+    return_wait_reason = None
     tutorial_npc = None
     tutorial_npc_answered = None
     live_food_action = None
@@ -1817,7 +1819,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     def on_quest(api, text):
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_task
         nonlocal tutorial_walk_attempted, tutorial_walk_state, live_food_action
-        nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered
+        nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered, return_wait_reason
         nonlocal kiosk_hint_attempts, kiosk_hint_next_at
         set_screen("Задание", text)
         with lock:
@@ -1829,6 +1831,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 kiosk_hint_next_at = 0.0
                 tutorial_walk_attempted = False
                 tutorial_walk_state = "waiting_checkpoint"
+                return_wait_reason = None
                 if tutorial_test:
                     live_food_action = None
                     live_action_attempts.clear()
@@ -2273,7 +2276,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
         nonlocal tutorial_task, tutorial_walk_attempted, tutorial_walk_state
         nonlocal tutorial_interaction_attempted
-        nonlocal tutorial_last_point, tutorial_npc, tutorial_npc_answered
+        nonlocal tutorial_last_point, tutorial_npc, tutorial_npc_answered, slava_previous_point, return_wait_reason
         nonlocal kiosk_hint_attempts, kiosk_hint_next_at
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
         nonlocal race_checkpoint, nearby_labels, nearby_pickups, pickup_scan, next_label_scan, world_seen
@@ -2302,6 +2305,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 transport_diagnostics.clear()
             tutorial_walk_state = "waiting_checkpoint"
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
+            slava_previous_point = return_wait_reason = None
             kiosk_hint_attempts = 0
             kiosk_hint_next_at = 0.0
             if network_failure is None:
@@ -2606,6 +2610,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 "cbt2_setup": cbt2_auto.snapshot(),
                 "cbt2_money_transfer": money_transfer.snapshot() if money_transfer is not None else None,
                 "tutorial_task": tutorial_task if tutorial else None,
+                "slava_previous_point": slava_previous_point if tutorial_test else None,
                 "story_reference": reference_matches(tutorial_task) if tutorial else [],
                 "tutorial_trace": list(tutorial_trace) if tutorial else [],
                 "tutorial_transport": transport_diagnostics.snapshot() if tutorial else None,
@@ -2992,8 +2997,22 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         if not tutorial_walk_attempted and not npc_keys and not npc:
                             position = bot.api.getbotposition()
                             sync = bot.api.getbotsyncstate()
-                            point = walk_target(task, checkpoint, position, sync, frozen)
-                            if point is None and checkpoint is None:
+                            if tutorial_test and normalize(task) == "вернуться к дяде славе":
+                                point = slava_return_target(task, map_icons, nearby_labels, position, sync, frozen, slava_previous_point)
+                                source = "MapIcon: возврат к Дяде Славе"
+                                if point is None and slava_previous_point is not None and checkpoint is not None:
+                                    if math.dist(checkpoint[:3], slava_previous_point) <= 4:
+                                        point = walk_target(task, checkpoint, position, sync, frozen)
+                                        source = "Checkpoint: возврат к Дяде Славе"
+                                if point is None:
+                                    reason = f"Киоск пройден: ожидание маршрута к Дяде Славе; позиция={position}, sync={sync}, frozen={frozen}, метки={len(map_icons)}, подтверждённая точка={slava_previous_point}"
+                                    if return_wait_reason is None:
+                                        tutorial_trace.append(reason)
+                                        record_test_event("slava_return_wait", sync=sync, frozen=frozen, marker_count=len(map_icons), confirmed_point=slava_previous_point)
+                                        return_wait_reason = reason
+                            else:
+                                point = walk_target(task, checkpoint, position, sync, frozen)
+                            if point is None and checkpoint is None and not (tutorial_test and normalize(task) == "вернуться к дяде славе"):
                                 point = slava_map_target(task, map_icons, nearby_labels, position, sync, frozen)
                                 source = "MapIcon + 3D label"
                                 if kiosk is not None:
@@ -3010,6 +3029,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                     and slava_dialog_allows_interaction(bot.api.GetDialog())
                                     and slava_interaction_ready(task, map_icons, nearby_labels, bot.api.getbotposition()))
                         if interact:
+                            if tutorial_test and normalize(task) == "подойти к дяде славе":
+                                confirmed_slava = slava_marker(map_icons, nearby_labels)
+                                if confirmed_slava is not None:
+                                    slava_previous_point = tuple(confirmed_slava[0])
                             tutorial_interaction_attempted = True
                             tutorial_walk_attempted = True
                             tutorial_walk_state = "interaction_requested"

@@ -40,6 +40,18 @@ class FirstShopEntryTests(unittest.TestCase):
         entry.begin(self.park, 0)
         self.assertIsNone(entry.fallback_point((0,0,0)))
 
+    def test_parking_then_exit_timing(self):
+        entry = FirstShopEntry()
+        self.assertTrue(entry.begin(self.park, 0))
+        self.assertFalse(entry.parking_ready(10.0, False))
+        self.assertFalse(entry.parking_ready(11.9, False))
+        self.assertTrue(entry.parking_ready(12.0, False))
+        self.assertFalse(entry.parking_ready(12.1, True))
+        self.assertFalse(entry.parking_ready(12.2, False))
+        entry.exit_at = 15.0
+        self.assertFalse(entry.foot_ready(15.9))
+        self.assertTrue(entry.foot_ready(16.0))
+
     def test_interior_transition(self):
         entry = FirstShopEntry()
         self.assertFalse(entry.begin((0,0,0), 0))

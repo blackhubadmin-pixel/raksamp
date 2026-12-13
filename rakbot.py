@@ -1769,6 +1769,14 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         with lock:
             frozen = bool(value)
 
+    @emitter.on("OnSetInterior", sync=True)
+    def on_story_interior(api, interior_id):
+        if tutorial_test:
+            with lock:
+                record_test_event("server_interior", interior=interior_id)
+                if first_shop_entry.started:
+                    tutorial_trace.append("24/7: получен интерьер от сервера: " + str(interior_id))
+
     @emitter.on("OnSetCheckpoint", sync=True)
     def on_checkpoint(api, x, y, z, radius):
         nonlocal checkpoint
@@ -2143,10 +2151,11 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 return False
             car_task = story_live.slava_car_task(tutorial_task)
             engine_task = story_live.engine_command_task(tutorial_task)
+            # The recording keeps the driving quest until the actual interior
+            # transition. Do not require a separate entry task or a visible icon.
             if (story_route.first_shop_entry_task(tutorial_task) or
-                    (story_route.first_shop_task(tutorial_task) and first_shop_drive.done
-                     and story_route.first_shop_entry_marker(map_icons, api.getbotposition()) is not None)
-                    or (story_route.first_shop_task(tutorial_task) and first_shop_entry.started)):
+                    (story_route.first_shop_task(tutorial_task) and
+                     (first_shop_drive.done or first_shop_entry.started))):
                 tutorial_walk_attempted = True
                 def entry_state(state, reason):
                     nonlocal tutorial_walk_state
@@ -2169,8 +2178,20 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         entry_state("shop_entry_wait", "ожидается доступное управление персонажем")
                         return True
                     if api.getbotsyncstate() == "vehicle":
-                        if api.getbottargetposition() is not None:
-                            api.StopMoveToCoord(reason="shop_parking")
+                        moving = api.getbottargetposition() is not None
+                        if moving:
+                            first_shop_entry.parking_ready(time.monotonic(), True)
+                            return True
+                        parking = story_route.first_shop_parking_marker(map_icons, pos)
+                        if (parking is not None and math.dist(pos, parking) > 0.8
+                                and first_shop_drive.parking_target != parking):
+                            first_shop_drive.parking_target = parking
+                            first_shop_entry.parking_ready(time.monotonic(), True)
+                            api.MoveToCoord(*parking, mode="vehicle", completion_distance=0.5, stop_on_dialog=True)
+                            entry_state("shop_drive_parking", "подъезд к актуальной метке парковки")
+                            return True
+                        if not first_shop_entry.parking_ready(time.monotonic(), False):
+                            entry_state("shop_entry_parked", "машина остановлена; пауза перед выходом")
                             return True
                         if not first_shop_entry.exit_sent:
                             first_shop_entry.exit_sent = True
@@ -2178,13 +2199,23 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                 first_shop_entry.failed = "exit_rejected"
                                 entry_state("shop_entry_failed", "API отказал в выходе из автомобиля")
                             else:
+                                first_shop_entry.exit_at = time.monotonic()
                                 entry_state("shop_entry_exit", "запрошен выход из автомобиля")
                         return True
                     if api.getbotsyncstate() != "onfoot":
                         entry_state("shop_entry_wait", "ожидается пешая синхронизация")
                         return True
-                    if api.getbottargetposition() is not None:
+                    if api.getbottargetposition() is not None or not first_shop_entry.foot_ready(time.monotonic()):
                         return True
+                    def report_door():
+                        if not first_shop_entry.door_reported:
+                            first_shop_entry.door_reported = True
+                            record_test_event("shop_door_reached", position=list(pos), interior=interior,
+                                              sync=api.getbotsyncstate(), frozen=frozen,
+                                              map_icons=safe_interface_value(map_icons),
+                                              checkpoint=safe_interface_value(checkpoint),
+                                              race_checkpoint=safe_interface_value(race_checkpoint),
+                                              call_transport=transport_diagnostics.snapshot()["packets"].get("shop_call_line_finish", {}))
                     point = story_route.first_shop_entry_marker(map_icons, pos)
                     if point is None and (first_shop_drive.done or story_route.first_shop_entry_task(tutorial_task)):
                         # Recorded walk is confined to this exact shop's outdoor entrance.
@@ -2197,6 +2228,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             entry_state("shop_entry_fallback", "GPS недоступна; пеший маршрут PCAP")
                             record_test_event("shop_entry_foot_waypoint", index=first_shop_entry.foot_index + 1, position=fallback)
                         elif first_shop_entry.foot_index >= len(story_route.FIRST_SHOP_FOOT_ROUTE):
+                            report_door()
                             entry_state("shop_entry_door", "достигнута дверь по PCAP; ждём переход в интерьер")
                         else:
                             entry_state("shop_entry_marker", "позиция вне записанного участка входа")
@@ -2206,6 +2238,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         return True
                     first_shop_entry.foot_pending = False
                     if math.dist(pos, point) <= 1.0:
+                        report_door()
                         entry_state("shop_entry_door", "достигнута GPS-метка; ждём переход в интерьер")
                         return True
                     if first_shop_entry.walk_point == point:

@@ -232,6 +232,9 @@ class FirstShopEntry:
     def reset(self):
         self.started = False
         self.exit_sent = False
+        self.parked_at = None
+        self.exit_at = None
+        self.door_reported = False
         self.walk_point = None
         self.foot_index = 0
         self.foot_pending = False
@@ -246,6 +249,18 @@ class FirstShopEntry:
         self.started = True
         self.initial_interior = interior
         return True
+
+    def parking_ready(self, now, moving):
+        """The reference player stops for about two seconds before exiting."""
+        if moving:
+            self.parked_at = None
+            return False
+        if self.parked_at is None:
+            self.parked_at = now
+        return now - self.parked_at >= 2.0
+
+    def foot_ready(self, now):
+        return self.exit_at is None or now - self.exit_at >= 1.0
 
     def fallback_point(self, position):
         """Short recorded outdoor path; no interaction or interior teleport."""

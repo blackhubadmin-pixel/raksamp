@@ -3568,6 +3568,7 @@ def tutorial_summary(details, enabled):
         "shop_drive_arrived": "⏳ На парковке; ждём разрешение сервера на вход",
         "shop_drive_parking": "🚗 Подъезд к GPS-метке парковки",
         "shop_entry_wait": "⏳ Ожидание входа в магазин",
+        "shop_entry_parked": "🚗 Машина остановлена; выход через 2 секунды",
         "shop_entry_exit": "🚶 Выход из автомобиля запрошен",
         "shop_entry_marker": "⏳ Поиск GPS-метки входа",
         "shop_entry_walk": "🚶 Подход к GPS-метке 24/7",

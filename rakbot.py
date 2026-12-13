@@ -1730,6 +1730,13 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     @emitter.on("onDialogNPC", sync=True)
     def on_npc_line(api, duration, text, origin):
         set_screen("Реплика NPC", text)
+        if tutorial_test and story_route.first_shop_task(tutorial_task):
+            with lock:
+                if first_shop_drive.call_answered:
+                    matched = first_shop_drive.observe_instruction(text)
+                    record_test_event("shop_call_npc_line", text=safe_interface_value(clean(text)[:240]), continue_drive=matched)
+                    if matched:
+                        tutorial_trace.append("24/7: получено указание NPC ехать к магазину")
 
     @emitter.on("onNotification", sync=True)
     def on_notification(api, text, button, has_button):
@@ -1769,6 +1776,9 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if tutorial:
                 tutorial_trace.append(f"Checkpoint: {checkpoint}")
                 record_test_event("story_checkpoint", position=checkpoint)
+                if tutorial_test and story_route.first_shop_task(tutorial_task) and first_shop_drive.observe_destination(checkpoint[:3]):
+                    tutorial_trace.append("24/7: сервер назначил новую точку у магазина после звонка")
+                    record_test_event("shop_call_destination", position=checkpoint[:3])
 
     @emitter.on("OnDisableCheckpoint", sync=True)
     def on_checkpoint_off(api):
@@ -1798,6 +1808,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             marker = {"position": list(xyz), "type": marker_type, "style": style}
             if tutorial and map_icons.get(icon_id) != marker:
                 tutorial_trace.append(f"MapIcon {icon_id}: {marker}")
+                if (tutorial_test and story_route.first_shop_task(tutorial_task)
+                        and marker_type == 85 and style == 0 and first_shop_drive.observe_destination(xyz)):
+                    tutorial_trace.append("24/7: получена новая метка магазина после звонка")
+                    record_test_event("shop_call_destination", position=list(xyz))
             record_test_event("map_icon_set", icon_id=icon_id, marker=marker)
             map_icons[icon_id] = marker
 
@@ -1972,6 +1986,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             cbt2_auto.on_receive_json(interface_id, data)
             if tutorial_test and interface_id == InterfaceID.CALL_NOTIFICATION and story_route.first_shop_task(tutorial_task):
                 first_shop_drive.observe_call(data)
+                if first_shop_drive.call_closed:
+                    record_test_event("shop_call_closed")
             if tutorial_test and interface_id in (InterfaceID.CALL_NOTIFICATION, InterfaceID.NOTIFICATION):
                 source = "ordinary" if interface_id == InterfaceID.NOTIFICATION else "call"
                 if data.get("o") == 1 and story_live.engine_task(tutorial_task):
@@ -2139,11 +2155,28 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             first_shop_drive.pending = False
                             return True
                         if first_shop_drive.call_type is not None and not first_shop_drive.call_answered:
+                            payload = {"t": first_shop_drive.call_type, "b": 1}
+                            tutorial_payloads[build_json_packet(InterfaceID.CALL_NOTIFICATION, payload)] = "shop_call"
+                            transport_diagnostics.mark("shop_call", "requested_at")
                             first_shop_drive.call_answered = True
-                            tutorial_walk_state = "shop_call_answered"
-                            api.send_call_notification_response(notification_type=first_shop_drive.call_type, button=1)
-                            tutorial_trace.append("24/7: звонок Дяди Славы — «Ответить» отправлено")
-                            record_test_event("shop_call_answered", notification_type=first_shop_drive.call_type)
+                            queued = bot.session.send_json(InterfaceID.CALL_NOTIFICATION, payload,
+                                                           packet_name="interface_call_notification_response")
+                            transport_diagnostics.mark("shop_call", "queued", bool(queued))
+                            record_test_event("shop_call_answered", notification_type=first_shop_drive.call_type, queued=bool(queued))
+                            if not queued:
+                                first_shop_drive.failed = "call_not_queued"
+                                tutorial_walk_state = "shop_call_failed"
+                                tutorial_trace.append("24/7: ответ на звонок не принят очередью отправки")
+                            else:
+                                tutorial_walk_state = "shop_call_answered"
+                                tutorial_trace.append("24/7: ответ на звонок поставлен в очередь; ждём ACK")
+                        elif first_shop_drive.call_answered:
+                            packet = transport_diagnostics.snapshot()["packets"].get("shop_call", {})
+                            if packet.get("ack_at") and not first_shop_drive.call_ack_reported:
+                                first_shop_drive.call_ack_reported = True
+                                tutorial_walk_state = "shop_call_ack"
+                                tutorial_trace.append("24/7: доставка ответа подтверждена; ждём указание сервера")
+                                record_test_event("shop_call_ack")
                         elif not first_shop_drive.call_answered and tutorial_walk_state != "shop_call_wait":
                             tutorial_walk_state = "shop_call_wait"
                             tutorial_trace.append("24/7: ожидание звонка Дяди Славы")

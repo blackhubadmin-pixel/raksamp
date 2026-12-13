@@ -32,6 +32,27 @@ class FirstShopDriveTests(unittest.TestCase):
         self.assertIsNone(slava_call_type({'o': 1, 'h': 'Другой игрок', 'b': 'Ответить', 't': 2}))
         self.assertIsNone(slava_call_type({'o': 1, 'h': 'Дядя Слава', 'b': 'Отклонить', 't': 2}))
 
+    def test_instruction_and_new_destination(self):
+        route = FirstShopDrive()
+        self.assertFalse(route.observe_instruction('Езжай в магазин 24/7'))
+        self.assertFalse(route.observe_destination(FIRST_SHOP_ROUTE[-1]))
+        route.call_answered = True
+        self.assertFalse(route.observe_instruction('Не езжай в магазин'))
+        self.assertFalse(route.observe_instruction('Привет'))
+        self.assertTrue(route.observe_instruction('Теперь езжай в магазин 24/7'))
+        self.assertTrue(route.call_confirmed)
+        route.reset()
+        route.call_answered = True
+        self.assertFalse(route.observe_destination(FIRST_SHOP_ROUTE[0]))
+        self.assertTrue(route.observe_destination(FIRST_SHOP_ROUTE[-1]))
+
+    def test_close_is_not_confirmation(self):
+        route = FirstShopDrive()
+        route.call_answered = True
+        route.observe_call({'c': 1})
+        self.assertTrue(route.call_closed)
+        self.assertTrue(route.waiting_call)
+
     def test_wrong_spawn(self):
         route = FirstShopDrive()
         self.assertIsNone(route.next_point((0, 0, 0), False))

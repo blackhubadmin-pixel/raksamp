@@ -4,6 +4,7 @@ Only used by the existing authorized tutorial test mode; no network I/O here.
 The recorded endpoint is the parking place outside the shop, not its interior.
 """
 import math
+import re
 from tutorial import normalize
 
 FIRST_SHOP_ROUTE = (
@@ -73,20 +74,45 @@ class FirstShopDrive:
         self.call_type = None
         self.call_answered = False
         self.call_confirmed = False
+        self.call_closed = False
+        self.call_ack_reported = False
         self.hud_hidden = False
 
     def observe_call(self, data):
         kind = slava_call_type(data)
         if kind is not None and not self.call_answered:
             self.call_type = kind
-        elif isinstance(data, dict) and (data.get("c") == 1 or data.get("o") == 0) and not self.call_answered:
-            self.call_type = None
+        elif isinstance(data, dict) and (data.get("c") == 1 or data.get("o") == 0):
+            if self.call_answered:
+                self.call_closed = True
+            else:
+                self.call_type = None
 
     def observe_quest(self, task):
         if first_shop_task(task):
             self.hud_hidden = False
             if self.call_answered:
                 self.call_confirmed = True
+
+    def observe_instruction(self, text):
+        """A new explicit driving instruction can arrive as an NPC subtitle."""
+        if not self.call_answered or self.call_confirmed:
+            return False
+        text = normalize(text)
+        if re.search(r'\b(?:не|нельзя|остановись|остановитесь|погоди|подожди)\b', text):
+            return False
+        if 'магазин' in text and re.search(r'\b(?:езжай|езжайте|поезжай|поезжайте|отправляйся|отправляйтесь|продолжай|продолжайте|ехать|отправиться)\b', text):
+            self.call_confirmed = True
+            return True
+        return False
+
+    def observe_destination(self, point):
+        """Require a newly issued live destination marker near the recorded shop."""
+        if (self.call_answered and not self.call_confirmed and valid_position(point)
+                and math.dist(point, FIRST_SHOP_ROUTE[-1]) <= 35):
+            self.call_confirmed = True
+            return True
+        return False
 
     @property
     def waiting_call(self):

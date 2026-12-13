@@ -83,3 +83,25 @@ def execute(api, action):
     if action.kind == 'transport':
         return bool(api.SendDialogResponse(r=1, l=action.value))
     return False
+
+
+def slava_car_task(task):
+    return re.sub(r"""[«»“”„"']""", "", norm(task)) == 'сесть в ласточку дяди славы'
+
+
+def slava_car_candidate(task, vehicles, position):
+    """In the isolated tutorial world, accept only one nearby streamed car."""
+    import math
+    def valid_point(point):
+        return isinstance(point, (list, tuple)) and len(point) == 3 and all(
+            type(v) in (int, float) and math.isfinite(v) for v in point)
+    if not slava_car_task(task) or not valid_point(position) or not isinstance(vehicles, dict):
+        return None
+    candidates = []
+    for vid, car in vehicles.items():
+        if type(vid) is not int or not 0 < vid < 65535 or not isinstance(car, dict):
+            continue
+        point = tuple(car.get(k) for k in ('x', 'y', 'z'))
+        if valid_point(point) and math.dist(position, point) <= 40 and abs(position[2] - point[2]) <= 4:
+            candidates.append((vid, point))
+    return candidates[0] if len(candidates) == 1 else None

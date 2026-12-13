@@ -2073,12 +2073,50 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     unknown_ui.append(f"Интерфейс {interface_id}: " + " | ".join(values)[:1800])
 
     def run_story_live(api, auth_state):
-        nonlocal tutorial_walk_attempted
+        nonlocal tutorial_walk_attempted, tutorial_walk_state
         if not tutorial_test or auth_state not in ("authenticated", "submitted") or is_stopping():
             return False
         with lock:
             if tutorial_walk_state == "manual_stage" or tutorial_npc or npc_keys or not api.is_connected():
                 return False
+            if story_live.slava_car_task(tutorial_task):
+                if tutorial_walk_state in ("car_entry_requested", "car_entry_failed", "car_walk_failed"):
+                    return True
+                if api.getbotsyncstate() != "onfoot" or frozen is True or not slava_dialog_allows_interaction(api.GetDialog()):
+                    return True
+                tutorial_walk_attempted = True
+                try:
+                    position = api.getbotposition()
+                    candidate = story_live.slava_car_candidate(tutorial_task, api.getallvehicles(), position)
+                    if candidate is None:
+                        if tutorial_walk_state != "car_wait_assignment":
+                            tutorial_walk_state = "car_wait_assignment"
+                            tutorial_trace.append("Ласточка: ждём единственную машину в радиусе 40 м")
+                            record_test_event("car_assignment_wait")
+                        return True
+                    vid, point = candidate
+                    if api.getbottargetposition() is not None:
+                        return True
+                    if math.dist(position, point) > 5:
+                        if tutorial_walk_state == "car_walk_started":
+                            return True
+                        api.MoveToCoord(*point, mode="walk", stop_on_dialog=True)
+                        tutorial_walk_state = "car_walk_started"
+                        tutorial_trace.append(f"Ласточка: подход к машине ID {vid}")
+                        record_test_event("car_approach", vehicle_id=vid, position=point)
+                    else:
+                        tutorial_walk_state = "car_entry_requested"
+                        sent = bool(api.setbotvehicle(vid, seat_id=0))
+                        if not sent:
+                            tutorial_walk_state = "car_entry_failed"
+                        tutorial_trace.append(f"Ласточка: посадка ID {vid}; " +
+                                              ("запрос отправлен, ждём новое задание" if sent else "API отказал"))
+                        record_test_event("car_entry", vehicle_id=vid, dispatched=sent)
+                except Exception as exc:
+                    tutorial_walk_state = "car_entry_failed"
+                    tutorial_trace.append("Ласточка: ошибка " + type(exc).__name__)
+                    record_test_event("car_error", error=type(exc).__name__)
+                return True
             action = live_food_action
             if action is not None and (normalize(tutorial_task) != "перекусить в уличном киоске" or
                                        tutorial_walk_state != "kiosk_menu_open"):
@@ -2619,6 +2657,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_interaction_attempted, bool(npc_keys or tutorial_npc)
                 ) if tutorial else None,
                 "tutorial": ((tutorial_walk_state if tutorial_walk_attempted else
+                              "car_wait_assignment" if tutorial_test and story_live.slava_car_task(tutorial_task) else
                               "waiting_checkpoint" if normalize(tutorial_task) in WALK_TASKS else
                               "manual_stage" if tutorial_task else "waiting_quest") if tutorial else
                              "skip_error" if tutorial_skip_error else

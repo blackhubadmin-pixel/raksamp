@@ -30,7 +30,7 @@ from story_reference import reference_matches
 import story_live
 import story_dialogs
 from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
-                      normalize, npc_answer, parking_map_target, slava_interaction_ready,
+                      normalize, npc_answer, parking_interaction_ready, parking_map_target, slava_interaction_ready,
                       slava_map_target, slava_marker, slava_return_target, walk_target)
 
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -3033,6 +3033,18 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                     and not tutorial_interaction_attempted
                                     and slava_dialog_allows_interaction(bot.api.GetDialog())
                                     and slava_interaction_ready(task, map_icons, nearby_labels, bot.api.getbotposition()))
+                        parking_interact = (tutorial_test and not respond and not interact and not npc_keys and not npc
+                                            and tutorial_walk_state in ("waiting_checkpoint", "walk_started")
+                                            and frozen is False and bot.session.connected
+                                            and bot.api.getbotsyncstate() == "onfoot"
+                                            and bot.api.getbottargetposition() is None
+                                            and not tutorial_interaction_attempted
+                                            and slava_dialog_allows_interaction(bot.api.GetDialog())
+                                            and parking_interaction_ready(task, map_icons, bot.api.getbotposition(), slava_previous_point))
+                        if parking_interact:
+                            tutorial_interaction_attempted = True
+                            tutorial_walk_attempted = True
+                            tutorial_walk_state = "parking_interaction_requested"
                         if interact:
                             if tutorial_test and normalize(task) == "подойти к дяде славе":
                                 confirmed_slava = slava_marker(map_icons, nearby_labels)
@@ -3079,6 +3091,17 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             with lock:
                                 tutorial_walk_state = "interaction_failed"
                                 tutorial_trace.append("Ошибка взаимодействия: " + type(exc).__name__)
+                    elif parking_interact:
+                        try:
+                            # Reuse the native interaction action already used for NPCs and kiosks.
+                            bot.api.pickup_interact(18)
+                            with lock:
+                                tutorial_trace.append("Парковка: interaction отправлен; ждём диалог «Вызов транспорта»")
+                                record_test_event("parking_interaction_requested")
+                        except Exception as exc:
+                            with lock:
+                                tutorial_walk_state = "parking_interaction_failed"
+                                tutorial_trace.append("Парковка: ошибка interaction: " + type(exc).__name__)
                     elif close_kiosk_hint:
                         try:
                             with lock:

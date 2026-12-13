@@ -189,8 +189,8 @@ def kiosk_hint_update(data):
     return None
 
 
-def parking_map_target(task, icons, position, sync_state, frozen, previous_slava=None):
-    """Use a unique nearby live parking quest marker, never recorded coordinates."""
+def parking_marker(task, icons, previous_slava=None):
+    """Find a unique live parking quest marker, excluding the previous NPC."""
     if normalize(task) != "подойти к парковке автомобилей":
         return None
     if not isinstance(icons, dict):
@@ -212,4 +212,18 @@ def parking_map_target(task, icons, position, sync_state, frozen, previous_slava
             and all(type(v) in (float, int) and math.isfinite(v) for v in previous_slava)
             and math.dist(previous_slava, point) <= 4):
         return None  # The old NPC marker may still be visible.
-    return walk_target(task, point, position, sync_state, frozen)
+    return point
+
+
+def parking_map_target(task, icons, position, sync_state, frozen, previous_slava=None):
+    """Use a unique nearby live parking quest marker, never recorded coordinates."""
+    return walk_target(task, parking_marker(task, icons, previous_slava), position, sync_state, frozen)
+
+
+def parking_interaction_ready(task, icons, position, previous_slava=None):
+    """Require the current quest and arrival at its unique live marker."""
+    point = parking_marker(task, icons, previous_slava)
+    return (point is not None and isinstance(position, (list, tuple))
+            and len(position) == 3
+            and all(type(v) in (float, int) and math.isfinite(v) for v in position)
+            and math.dist(position, point) <= 1.0)

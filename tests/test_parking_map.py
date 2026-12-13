@@ -1,5 +1,5 @@
 import unittest
-from tutorial import parking_map_target
+from tutorial import parking_map_target, parking_interaction_ready
 
 
 class ParkingMapTests(unittest.TestCase):
@@ -28,6 +28,13 @@ class ParkingMapTests(unittest.TestCase):
         self.assertIsNone(self.target(sync="incar"))
         self.assertIsNone(self.target(pos=(0, 0, 0)))
         self.assertIsNone(self.target(pos=self.point))
+
+    def test_interaction_requires_arrival_and_correct_task(self):
+        self.assertTrue(parking_interaction_ready(self.task, self.icons, self.point, self.origin))
+        self.assertFalse(parking_interaction_ready(self.task, self.icons, self.origin, self.origin))
+        self.assertFalse(parking_interaction_ready("Вернуться к дяде Славе", self.icons, self.point, self.origin))
+        self.assertFalse(parking_interaction_ready(self.task, {}, self.point, self.origin))
+        self.assertFalse(parking_interaction_ready(self.task, self.icons, self.point, self.point))
 
     def test_reject_missing_or_invalid_marker(self):
         self.assertIsNone(self.target({}))

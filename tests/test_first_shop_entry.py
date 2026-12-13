@@ -1,5 +1,5 @@
 import unittest
-from story_route import (FIRST_SHOP_ROUTE, FIRST_SHOP_ENTRANCE, FirstShopEntry,
+from story_route import (FIRST_SHOP_ROUTE, FIRST_SHOP_ENTRANCE, FIRST_SHOP_FOOT_ROUTE, FirstShopEntry,
                          first_shop_entry_task, first_shop_entry_marker)
 
 
@@ -23,6 +23,22 @@ class FirstShopEntryTests(unittest.TestCase):
     def test_ambiguous_marker(self):
         x,y,z = FIRST_SHOP_ENTRANCE
         self.assertIsNone(first_shop_entry_marker({0:self.marker,1:dict(self.marker,position=(x+1,y,z))}, self.park))
+
+    def test_recorded_foot_route(self):
+        entry = FirstShopEntry()
+        self.assertTrue(entry.begin(self.park, 0))
+        position = self.park
+        for target in FIRST_SHOP_FOOT_ROUTE:
+            self.assertEqual(entry.fallback_point(position), target)
+            position = target
+        self.assertIsNone(entry.fallback_point(position))
+        self.assertEqual(entry.foot_index, len(FIRST_SHOP_FOOT_ROUTE))
+
+    def test_foot_route_rejects_wrong_location(self):
+        entry = FirstShopEntry()
+        self.assertIsNone(entry.fallback_point(self.park))
+        entry.begin(self.park, 0)
+        self.assertIsNone(entry.fallback_point((0,0,0)))
 
     def test_interior_transition(self):
         entry = FirstShopEntry()

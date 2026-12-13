@@ -165,6 +165,11 @@ class FirstShopDrive:
 
 # Last outdoor on-foot candidate before the interior transition at 145s.
 FIRST_SHOP_ENTRANCE = (2310.625, -1911.559448, 22.008751)
+FIRST_SHOP_FOOT_ROUTE = (
+    (2305.692871, -1917.777710, 21.852501),
+    (2307.830811, -1913.868652, 21.852501),
+    FIRST_SHOP_ENTRANCE,
+)
 
 
 def first_shop_entry_task(task):
@@ -199,6 +204,8 @@ class FirstShopEntry:
         self.started = False
         self.exit_sent = False
         self.walk_point = None
+        self.foot_index = 0
+        self.foot_pending = False
         self.initial_interior = None
         self.failed = None
 
@@ -210,6 +217,25 @@ class FirstShopEntry:
         self.started = True
         self.initial_interior = interior
         return True
+
+    def fallback_point(self, position):
+        """Short recorded outdoor path; no interaction or interior teleport."""
+        if (not self.started or self.failed or not valid_position(position)
+                or math.dist(position, FIRST_SHOP_ENTRANCE) > 15):
+            return None
+        if self.foot_pending:
+            if math.dist(position, FIRST_SHOP_FOOT_ROUTE[self.foot_index]) > 1.5:
+                self.failed = "foot_waypoint_not_reached"
+                return None
+            self.foot_index += 1
+            self.foot_pending = False
+        while self.foot_index < len(FIRST_SHOP_FOOT_ROUTE):
+            point = FIRST_SHOP_FOOT_ROUTE[self.foot_index]
+            if math.dist(position, point) > 0.6:
+                self.foot_pending = True
+                return point
+            self.foot_index += 1
+        return None
 
     def entered(self, interior):
         return (self.started and self.initial_interior is not None

@@ -2184,9 +2184,25 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     if api.getbottargetposition() is not None:
                         return True
                     point = story_route.first_shop_entry_marker(map_icons, pos)
+                    if point is None and (first_shop_drive.done or story_route.first_shop_entry_task(tutorial_task)):
+                        # Recorded walk is confined to this exact shop's outdoor entrance.
+                        # Do not require the GPS icon to be exposed by the engine.
+                        fallback = first_shop_entry.fallback_point(pos)
+                        if first_shop_entry.failed:
+                            entry_state("shop_entry_failed", "пешая точка записи не достигнута")
+                        elif fallback is not None:
+                            api.MoveToCoord(*fallback, mode="walk", completion_distance=0.5, stop_on_dialog=True)
+                            entry_state("shop_entry_fallback", "GPS недоступна; пеший маршрут PCAP")
+                            record_test_event("shop_entry_foot_waypoint", index=first_shop_entry.foot_index + 1, position=fallback)
+                        elif first_shop_entry.foot_index >= len(story_route.FIRST_SHOP_FOOT_ROUTE):
+                            entry_state("shop_entry_door", "достигнута дверь по PCAP; ждём переход в интерьер")
+                        else:
+                            entry_state("shop_entry_marker", "позиция вне записанного участка входа")
+                        return True
                     if point is None:
                         entry_state("shop_entry_marker", "ожидается однозначная GPS-метка входа; пикапы не используются")
                         return True
+                    first_shop_entry.foot_pending = False
                     if math.dist(pos, point) <= 1.0:
                         entry_state("shop_entry_door", "достигнута GPS-метка; ждём переход в интерьер")
                         return True

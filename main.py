@@ -3570,6 +3570,7 @@ def tutorial_summary(details, enabled):
         "shop_entry_exit": "🚶 Выход из автомобиля запрошен",
         "shop_entry_marker": "⏳ Поиск GPS-метки входа",
         "shop_entry_walk": "🚶 Подход к GPS-метке 24/7",
+        "shop_entry_fallback": "🚶 Пеший маршрут до двери по PCAP",
         "shop_entry_door": "⏳ У двери; ждём переход в интерьер",
         "shop_entry_inside": "✅ Интерьер магазина получен",
         "shop_entry_failed": "⚠️ Ошибка входа в магазин",

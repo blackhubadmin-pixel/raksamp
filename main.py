@@ -3554,6 +3554,8 @@ def tutorial_summary(details, enabled):
         "car_wait_sync": "⏳ Ожидание пешей синхронизации",
         "car_wait_unfreeze": "⏳ Ожидание разморозки",
         "car_wait_dialog": "⏳ Ожидание закрытия диалога",
+        "engine_start_requested": "🔑 Запуск двигателя запрошен",
+        "engine_start_failed": "⚠️ Ошибка подтверждения запуска двигателя",
         "car_hint_wait": "⏳ Закрытие обучения посадке в авто",
         "car_hint_failed": "⚠️ Не закрылась подсказка о посадке",
         "car_walk_started": "🚶 Подход к машине",

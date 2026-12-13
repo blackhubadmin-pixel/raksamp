@@ -131,3 +131,36 @@ def answered_transport_dialog(task, dialog, answered):
 def close_vehicle_hint(session):
     """Use the existing reliable modal close format; only after observing ID 21."""
     return bool(session.send_json(87, {'c': 1}, packet_name='interface_vehicle_hint_close'))
+
+
+def engine_task(task):
+    value = norm(task)
+    return (slava_car_task(task) or value in (
+        'завести двигатель', 'завести двигатель автомобиля', 'запустить двигатель',
+        'запустить двигатель автомобиля', 'завести автомобиль', 'заведите двигатель',
+        'завести мотор', 'отправиться в магазин 24/7', "отправиться в магазин '24/7'",
+        'отправиться в магазин «24/7»'))
+
+
+def engine_notification(task, data):
+    """Match only an explicit engine-start prompt, with the live notification type."""
+    if not engine_task(task) or not isinstance(data, dict) or data.get('o') != 1:
+        return None
+    kind = data.get('t')
+    if type(kind) is not int or not 0 <= kind <= 255:
+        return None
+    text = norm(str(data.get('h', '')) + ' ' + str(data.get('s', '')))
+    if re.search(r'заглуш|выключ|останов|не завод|не запуска|уже (?:заведен|запущен|работает)', text):
+        return None
+    if not re.search(r'(?:завест|заведи|завод|запуст|запуск|включ)[а-я]*.{0,45}(?:двигател|мотор)|(?:двигател|мотор)[а-я]*.{0,45}(?:завест|заведи|запуст|включ)', text):
+        return None
+    if norm(data.get('b')) not in ('да', 'завести', 'запустить', 'включить', '→', '➜', '➤', '›', '»', '>', 'стрелка'):
+        return None
+    return Action('engine_start', kind)
+
+
+def execute_engine(api, action):
+    if action.kind != 'engine_start' or not api.is_connected() or api.getbotsyncstate() != 'vehicle':
+        return False
+    api.send_call_notification_response(notification_type=action.value, button=1)
+    return True

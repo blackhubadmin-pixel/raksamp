@@ -161,3 +161,56 @@ class FirstShopDrive:
     @property
     def done(self):
         return self.index == len(FIRST_SHOP_ROUTE)
+
+
+# Last outdoor on-foot candidate before the interior transition at 145s.
+FIRST_SHOP_ENTRANCE = (2310.625, -1911.559448, 22.008751)
+
+
+def first_shop_entry_task(task):
+    return normalize(task) in ("войти в магазин 24/7", "войти в магазин '24/7'",
+                               "войдите в магазин 24/7", "войдите в магазин '24/7'")
+
+
+def first_shop_entry_marker(icons, position):
+    """Select a unique live GPS marker near the observed door, not a pickup."""
+    if not valid_position(position) or not isinstance(icons, dict):
+        return None
+    if math.dist(position, FIRST_SHOP_ENTRANCE) > 25:
+        return None
+    candidates = set()
+    for marker in icons.values():
+        if not isinstance(marker, dict) or marker.get("type") != 85 or marker.get("style") != 0:
+            continue
+        point = marker.get("position")
+        if (valid_position(point) and math.dist(point, FIRST_SHOP_ENTRANCE) <= 4
+                and math.dist(position, point) <= 25
+                and abs(position[2] - point[2]) <= 4):
+            candidates.add(tuple(point))
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+class FirstShopEntry:
+    """One exit request and one walking request per live entrance target."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.started = False
+        self.exit_sent = False
+        self.walk_point = None
+        self.initial_interior = None
+        self.failed = None
+
+    def begin(self, position, interior):
+        if self.started:
+            return True
+        if not valid_position(position) or math.dist(position, FIRST_SHOP_ROUTE[-1]) > 15:
+            return False
+        self.started = True
+        self.initial_interior = interior
+        return True
+
+    def entered(self, interior):
+        return (self.started and self.initial_interior is not None
+                and interior is not None and interior != self.initial_interior)

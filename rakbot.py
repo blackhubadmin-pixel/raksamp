@@ -1451,6 +1451,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     live_action_attempts = set()
     rental_answered = None
     first_shop_drive = story_route.FirstShopDrive()
+    first_shop_entry = story_route.FirstShopEntry()
     engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False, "command_sent": False}
     vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
@@ -1852,8 +1853,11 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 tutorial_walk_state = "waiting_checkpoint"
                 return_wait_reason = None
                 if tutorial_test:
-                    if not (story_route.first_shop_task(tutorial_task) and story_route.first_shop_task(task)):
+                    same_shop = ((story_route.first_shop_task(tutorial_task) or story_route.first_shop_entry_task(tutorial_task))
+                                 and (story_route.first_shop_task(task) or story_route.first_shop_entry_task(task)))
+                    if not same_shop:
                         first_shop_drive.reset()
+                        first_shop_entry.reset()
                     if normalize(task) == "подойти к парковке автомобилей":
                         engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
                         rental_answered = None
@@ -2107,7 +2111,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if data.get("c") == 1 and data.get("o") != 1 and interface_id in names:
                 if interface_id == InterfaceID.QUEST_TASK:
                     tutorial_quest_active = False
-                    if tutorial_test and story_route.first_shop_task(tutorial_task) and not first_shop_drive.done:
+                    if tutorial_test and (story_route.first_shop_task(tutorial_task) or story_route.first_shop_entry_task(tutorial_task)):
                         first_shop_drive.hud_hidden = True
                         tutorial_trace.append("24/7: HUD закрыт; сохраняем маршрут до указания Славы")
                     elif not (tutorial_test and story_live.preserve_kiosk_task(
@@ -2139,6 +2143,63 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 return False
             car_task = story_live.slava_car_task(tutorial_task)
             engine_task = story_live.engine_command_task(tutorial_task)
+            if (story_route.first_shop_entry_task(tutorial_task) or
+                    (story_route.first_shop_task(tutorial_task) and (first_shop_drive.done or first_shop_entry.started))):
+                tutorial_walk_attempted = True
+                def entry_state(state, reason):
+                    nonlocal tutorial_walk_state
+                    if tutorial_walk_state != state:
+                        tutorial_walk_state = state
+                        tutorial_trace.append("24/7: " + reason)
+                        record_test_event("shop_entry", state=state, reason=reason)
+                try:
+                    if first_shop_entry.failed:
+                        return True
+                    pos = api.getbotposition()
+                    interior = api.getbotinterior()
+                    if not first_shop_entry.begin(pos, interior):
+                        entry_state("shop_entry_wait", "ожидается прибытие к парковке магазина")
+                        return True
+                    if first_shop_entry.entered(interior):
+                        entry_state("shop_entry_inside", "сервер сменил интерьер; ждём новое задание")
+                        return True
+                    if frozen is True or tutorial_npc or npc_keys:
+                        entry_state("shop_entry_wait", "ожидается доступное управление персонажем")
+                        return True
+                    if api.getbotsyncstate() == "vehicle":
+                        if api.getbottargetposition() is not None:
+                            api.StopMoveToCoord(reason="shop_parking")
+                            return True
+                        if not first_shop_entry.exit_sent:
+                            first_shop_entry.exit_sent = True
+                            if not api.setbotvehicle(0):
+                                first_shop_entry.failed = "exit_rejected"
+                                entry_state("shop_entry_failed", "API отказал в выходе из автомобиля")
+                            else:
+                                entry_state("shop_entry_exit", "запрошен выход из автомобиля")
+                        return True
+                    if api.getbotsyncstate() != "onfoot":
+                        entry_state("shop_entry_wait", "ожидается пешая синхронизация")
+                        return True
+                    if api.getbottargetposition() is not None:
+                        return True
+                    point = story_route.first_shop_entry_marker(map_icons, pos)
+                    if point is None:
+                        entry_state("shop_entry_marker", "ожидается однозначная GPS-метка входа; пикапы не используются")
+                        return True
+                    if math.dist(pos, point) <= 1.0:
+                        entry_state("shop_entry_door", "достигнута GPS-метка; ждём переход в интерьер")
+                        return True
+                    if first_shop_entry.walk_point == point:
+                        entry_state("shop_entry_wait", "движение завершилось вне метки; автоматический повтор отключён")
+                        return True
+                    first_shop_entry.walk_point = point
+                    api.MoveToCoord(*point, mode="walk", completion_distance=0.5, stop_on_dialog=True)
+                    entry_state("shop_entry_walk", "подход пешком к GPS-метке " + str(point))
+                except Exception as exc:
+                    first_shop_entry.failed = type(exc).__name__
+                    entry_state("shop_entry_failed", "ошибка входа: " + type(exc).__name__)
+                return True
             if story_route.first_shop_task(tutorial_task):
                 tutorial_walk_attempted = True
                 if api.getbotsyncstate() != "vehicle" or frozen is True or tutorial_npc or npc_keys:
@@ -2550,6 +2611,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             slava_previous_point = return_wait_reason = None
             rental_answered = None
             first_shop_drive.reset()
+            first_shop_entry.reset()
             engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
             vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0
@@ -2868,6 +2930,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                               "car_wait_assignment" if tutorial_test and story_live.slava_car_task(tutorial_task) else
                               "engine_wait_driver" if tutorial_test and story_live.engine_command_task(tutorial_task) else
                               "shop_drive_wait" if tutorial_test and story_route.first_shop_task(tutorial_task) else
+                              "shop_entry_wait" if tutorial_test and story_route.first_shop_entry_task(tutorial_task) else
                               "waiting_checkpoint" if normalize(tutorial_task) in WALK_TASKS else
                               "manual_stage" if tutorial_task else "waiting_quest") if tutorial else
                              "skip_error" if tutorial_skip_error else

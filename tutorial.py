@@ -118,3 +118,30 @@ def kiosk_marker(task, icons, pickups):
             if math.dist(point, location) <= 0.05:
                 matches.append((pickup_id, tuple(point), location))
     return matches[0] if len(matches) == 1 else None
+
+
+def kiosk_reopen_marker(task, confirmed, pickups):
+    """Reuse the marker from this quest only while the same pickup is live."""
+    if normalize(task) != "перекусить в уличном киоске":
+        return None
+    if not isinstance(confirmed, (list, tuple)) or len(confirmed) != 3:
+        return None
+    pickup_id, marker, old_location = confirmed
+    if type(pickup_id) is not int or pickup_id < 0:
+        return None
+    if not isinstance(pickups, dict):
+        return None
+    pickup = pickups.get(pickup_id)
+    if not isinstance(pickup, dict):
+        return None
+    if pickup.get("model_id") != 19132 or pickup.get("spawn_type") != 23:
+        return None
+    location = tuple(pickup.get(axis) for axis in ("x", "y", "z"))
+    for point in (marker, old_location, location):
+        if not isinstance(point, (list, tuple)) or len(point) != 3:
+            return None
+        if not all(type(v) in (float, int) and math.isfinite(v) for v in point):
+            return None
+    if math.dist(marker, location) > 0.05 or math.dist(old_location, location) > 0.05:
+        return None
+    return pickup_id, tuple(marker), location

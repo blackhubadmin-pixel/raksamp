@@ -30,7 +30,7 @@ from story_reference import reference_matches
 import story_live
 import story_dialogs
 from tutorial import (WALK_TASKS, normalize, npc_answer, walk_target,
-                      slava_map_target, slava_interaction_ready, kiosk_marker)
+                      slava_map_target, slava_interaction_ready, kiosk_marker, kiosk_reopen_marker)
 
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
@@ -1449,6 +1449,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     kiosk_hint_attempts = 0
     kiosk_hint_next_at = 0.0
     kiosk_reopen_attempted = False
+    kiosk_confirmed_marker = None
     transport_diagnostics = TutorialTransportDiagnostics() if tutorial else None
     npc_keys = set()
     frozen = None
@@ -1818,12 +1819,17 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_task
         nonlocal tutorial_walk_attempted, tutorial_walk_state, live_food_action
         nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered
+        nonlocal kiosk_confirmed_marker, kiosk_reopen_attempted, kiosk_hint_attempts, kiosk_hint_next_at
         set_screen("Задание", text)
         with lock:
             task = clean(text)
             if tutorial and normalize(task) != normalize(tutorial_task):
                 tutorial_trace.append("Задание: " + task)
                 kiosk_textdraw_ids.clear()
+                kiosk_confirmed_marker = None
+                kiosk_reopen_attempted = False
+                kiosk_hint_attempts = 0
+                kiosk_hint_next_at = 0.0
                 tutorial_walk_attempted = False
                 tutorial_walk_state = "waiting_checkpoint"
                 if tutorial_test:
@@ -2269,6 +2275,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_task, tutorial_walk_attempted, tutorial_walk_state
         nonlocal tutorial_interaction_attempted
         nonlocal tutorial_last_point, tutorial_npc, tutorial_npc_answered
+        nonlocal kiosk_confirmed_marker, kiosk_reopen_attempted, kiosk_hint_attempts, kiosk_hint_next_at
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
         nonlocal race_checkpoint, nearby_labels, nearby_pickups, pickup_scan, next_label_scan, world_seen
         with lock:
@@ -2296,6 +2303,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 transport_diagnostics.clear()
             tutorial_walk_state = "waiting_checkpoint"
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
+            kiosk_confirmed_marker = None
+            kiosk_reopen_attempted = False
+            kiosk_hint_attempts = 0
+            kiosk_hint_next_at = 0.0
             if network_failure is None:
                 network_failure = "disconnected"
                 last_failure = {"code": "disconnected", "stage": "receive",
@@ -2972,7 +2983,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             # Native client closes its own modal locally after sending the close event.
                             # ACK is transport-only; the next normal kiosk interaction is a bounded test,
                             # not a fabricated quest completion or server confirmation.
-                            reopen_marker = kiosk_marker(task, map_icons, bot.api.getallpickups())
+                            reopen_marker = kiosk_reopen_marker(task, kiosk_confirmed_marker, bot.api.getallpickups())
                             if (reopen_marker is not None and frozen is False
                                     and bot.api.getbotsyncstate() == "onfoot"
                                     and bot.api.getbottargetposition() is None
@@ -2983,7 +2994,11 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                 kiosk_reopen = True
                             else:
                                 tutorial_walk_state = "kiosk_pickup_failed"
-                                tutorial_trace.append("Киоск: повторное взаимодействие не выполнено, положение или состояние не подтверждено")
+                                tutorial_trace.append("Киоск: повторное взаимодействие не выполнено; "
+                                                      f"объект={reopen_marker is not None}, "
+                                                      f"заморозка={frozen}, "
+                                                      f"синхронизация={bot.api.getbotsyncstate()}, "
+                                                      f"движение={bot.api.getbottargetposition() is not None}")
                         if (hint_ready and tutorial_walk_state == "kiosk_hint_close_requested"
                                 and not hint_delivered and kiosk_hint_attempts >= 3):
                             tutorial_walk_state = "kiosk_hint_close_failed"
@@ -3031,6 +3046,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                 and slava_dialog_allows_interaction(bot.api.GetDialog())
                                 and math.dist(bot.api.getbotposition(), kiosk[2]) <= 0.5):
                             kiosk_button_id = visible_interaction_textdraw(textdraws, kiosk_textdraw_ids)
+                            if tutorial_test:
+                                kiosk_confirmed_marker = kiosk
                             tutorial_walk_attempted = True
                             if kiosk_button_id is not None:
                                 tutorial_walk_state = "kiosk_pickup_requested"

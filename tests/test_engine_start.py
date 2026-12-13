@@ -8,6 +8,11 @@ class EngineStartTests(unittest.TestCase):
         self.task = 'Завести двигатель'
         self.prompt = {'o': 1, 't': 7, 'h': 'Двигатель', 's': 'Хотите завести двигатель?', 'b': 'Да'}
 
+    def test_actual_quest_text(self):
+        action = engine_notification('Заведите двигатель автомобиля', self.prompt)
+        self.assertIsNotNone(action)
+        self.assertEqual(action.value, 7)
+
     def test_explicit_prompt(self):
         a = engine_notification(self.task, self.prompt)
         self.assertEqual((a.kind, a.value), ('engine_start', 7))

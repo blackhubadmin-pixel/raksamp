@@ -2127,6 +2127,26 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         tutorial_trace.append("Двигатель: ошибка " + type(exc).__name__)
                         record_test_event("engine_start_error", error=type(exc).__name__)
                     return True
+            if (story_live.engine_task(tutorial_task) and not car_task
+                    and not vehicle_hint["open"] and tutorial_walk_state not in ("engine_start_requested", "engine_start_failed")):
+                tutorial_walk_attempted = True
+                if api.getbotsyncstate() != "vehicle":
+                    state, reason = "engine_wait_driver", "ожидается синхронизация водителя"
+                elif tutorial_npc or npc_keys:
+                    state, reason = "engine_wait_npc", "ожидается закрытие NPC"
+                elif engine_prompt["data"] is None:
+                    state, reason = "engine_wait_prompt", "ожидается уведомление о запуске"
+                elif story_live.engine_notification(tutorial_task, engine_prompt["data"]) is None:
+                    state, reason = "engine_wait_match", "получено уведомление другого или неподтверждённого формата"
+                elif engine_prompt["sent"]:
+                    state, reason = "engine_start_requested", "подтверждение уже отправлено"
+                else:
+                    state, reason = "engine_wait_prompt", "уведомление устарело"
+                if tutorial_walk_state != state:
+                    tutorial_walk_state = state
+                    tutorial_trace.append("Двигатель: " + reason)
+                    record_test_event("engine_wait", state=state, reason=reason)
+                return True
             if vehicle_hint["open"] and (car_task or normalize(tutorial_task) == "подойти к парковке автомобилей"):
                 tutorial_walk_attempted = True
                 now = time.monotonic()
@@ -2756,6 +2776,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 ) if tutorial else None,
                 "tutorial": ((tutorial_walk_state if tutorial_walk_attempted else
                               "car_wait_assignment" if tutorial_test and story_live.slava_car_task(tutorial_task) else
+                              "engine_wait_prompt" if tutorial_test and story_live.engine_task(tutorial_task) else
                               "waiting_checkpoint" if normalize(tutorial_task) in WALK_TASKS else
                               "manual_stage" if tutorial_task else "waiting_quest") if tutorial else
                              "skip_error" if tutorial_skip_error else

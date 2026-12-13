@@ -47,13 +47,15 @@ def first_shop_task(task):
 # The call is visible at about 01:24 of 39074.mp4, near (2237,-2096,21).
 # Point 22 is the closest sampled route point; live call events take precedence.
 CALL_GATE_INDEX = 21
-# Original capture: the short interface response 9.065s after the call
-# matches c=2 by comparison with the known call-answer payload.
-CALL_LINE_FINISHED = {"c": 2}
+# Decoded and checksum-validated original capture: 135.751s, interface
+# 114, {"c":1}, reliable (2), NOT reliable-ordered (3).
+CALL_LINE_FINISHED = {"c": 1}
 
 
 def finish_call_line(session):
-    return bool(session.send_json(114, dict(CALL_LINE_FINISHED), packet_name="interface_sync"))
+    # Existing pinned sender profile supplies the observed reliability.
+    return bool(session.send_json(114, dict(CALL_LINE_FINISHED),
+                                  packet_name="interface_npc_dialog_response"))
 
 
 def slava_call_type(data):
@@ -86,6 +88,7 @@ class FirstShopDrive:
         self.call_line_end = None
         self.line_close_sent = False
         self.line_close_ack_reported = False
+        self.call_quest_restored = False
         self.parking_target = None
         self.hud_hidden = False
 
@@ -104,6 +107,10 @@ class FirstShopDrive:
             self.hud_hidden = False
             if self.call_answered:
                 self.call_confirmed = True
+                if self.line_close_sent and not self.call_quest_restored:
+                    self.call_quest_restored = True
+                    return True
+        return False
 
     def observe_instruction(self, text, duration=None, now=None):
         """The recorded successful call permits driving while the NPC speaks."""
@@ -235,6 +242,9 @@ class FirstShopEntry:
         self.parked_at = None
         self.exit_at = None
         self.door_reported = False
+        self.progress_payload = None
+        self.progress_due = None
+        self.progress_sent = False
         self.walk_point = None
         self.foot_index = 0
         self.foot_pending = False
@@ -249,6 +259,25 @@ class FirstShopEntry:
         self.started = True
         self.initial_interior = interior
         return True
+
+    def observe_progress(self, data, now):
+        """Acknowledge only the live 'progress saved' notification at this stage."""
+        if (not self.started or self.progress_payload is not None
+                or not isinstance(data, dict) or data.get("o") != 1
+                or data.get("t") != 3 or data.get("s") != -1
+                or normalize(data.get("i")).replace("ё", "е") != "прогресс сохранен"
+                or type(data.get("b")) is not int or not 0 <= data["b"] <= 2147483647):
+            return False
+        self.progress_payload = {"b": data["b"], "s": -1, "t": 1}
+        # Original capture: 142.807s notification, 144.710s response.
+        self.progress_due = now + 1.9
+        return True
+
+    def progress_reply(self, now):
+        if (self.progress_payload is not None and not self.progress_sent
+                and self.progress_due is not None and now >= self.progress_due):
+            return dict(self.progress_payload)
+        return None
 
     def parking_ready(self, now, moving):
         """The reference player stops for about two seconds before exiting."""

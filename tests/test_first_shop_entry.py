@@ -52,6 +52,21 @@ class FirstShopEntryTests(unittest.TestCase):
         self.assertFalse(entry.foot_ready(15.9))
         self.assertTrue(entry.foot_ready(16.0))
 
+    def test_progress_reply_requires_live_matching_notification(self):
+        entry = FirstShopEntry()
+        progress = {"o": 1, "t": 3, "i": "Прогресс сохранен", "d": 3, "s": -1, "b": 0}
+        self.assertFalse(entry.observe_progress(progress, 10.0))
+        self.assertTrue(entry.begin(self.park, 0))
+        self.assertFalse(entry.observe_progress(dict(progress, i="Цель изменена"), 10.0))
+        self.assertFalse(entry.observe_progress(dict(progress, b="0"), 10.0))
+        self.assertIsNone(entry.progress_reply(100.0))
+        self.assertTrue(entry.observe_progress(progress, 10.0))
+        self.assertFalse(entry.observe_progress(progress, 10.1))
+        self.assertIsNone(entry.progress_reply(11.8))
+        self.assertEqual(entry.progress_reply(11.9), {"b": 0, "s": -1, "t": 1})
+        entry.progress_sent = True
+        self.assertIsNone(entry.progress_reply(100.0))
+
     def test_interior_transition(self):
         entry = FirstShopEntry()
         self.assertFalse(entry.begin((0,0,0), 0))

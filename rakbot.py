@@ -1876,7 +1876,9 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_last_point = None
                     tutorial_npc_answered = None
             if tutorial_test and story_route.first_shop_task(task):
-                first_shop_drive.observe_quest(task)
+                if first_shop_drive.observe_quest(task):
+                    tutorial_trace.append("24/7: сервер повторно открыл задание после звонка")
+                    record_test_event("shop_call_quest_restored")
             tutorial_task = task
             tutorial_quest_active = " ".join(str(text).casefold().split()) == "подойти к дяде славе"
             if tutorial_quest_active:
@@ -1996,6 +1998,20 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                  cbt2_setup.INTERFACE_NEWS_HUB: "Новости"}
         with lock:
             cbt2_auto.on_receive_json(interface_id, data)
+            if (tutorial_test and interface_id == InterfaceID.QUEST_TASK
+                    and data.get("o") == 1 and story_route.first_shop_task(data.get("mq"))
+                    and first_shop_drive.line_close_sent):
+                if first_shop_drive.observe_quest(data["mq"]):
+                    tutorial_trace.append("24/7: сервер повторно открыл HUD после звонка")
+                    record_test_event("shop_call_quest_restored")
+            if (tutorial_test and interface_id == InterfaceID.NOTIFICATION
+                    and (story_route.first_shop_task(tutorial_task) or story_route.first_shop_entry_task(tutorial_task))
+                    and first_shop_entry.started and api.getbotsyncstate() == "onfoot"
+                    and story_route.valid_position(api.getbotposition())
+                    and math.dist(api.getbotposition(), story_route.FIRST_SHOP_ENTRANCE) <= 15
+                    and first_shop_entry.observe_progress(data, time.monotonic())):
+                tutorial_trace.append("24/7: сервер сохранил прогресс у входа")
+                record_test_event("shop_entry_progress_saved", notification_id=data["b"])
             if tutorial_test and interface_id == InterfaceID.CALL_NOTIFICATION and story_route.first_shop_task(tutorial_task):
                 first_shop_drive.observe_call(data)
                 if first_shop_drive.call_closed:
@@ -2151,6 +2167,17 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 return False
             car_task = story_live.slava_car_task(tutorial_task)
             engine_task = story_live.engine_command_task(tutorial_task)
+            if (story_route.first_shop_task(tutorial_task) and first_shop_drive.line_close_sent
+                    and not first_shop_drive.call_quest_restored and not first_shop_drive.failed):
+                tutorial_walk_attempted = True
+                packet = transport_diagnostics.snapshot()["packets"].get("shop_call_line_finish", {})
+                if packet.get("ack_at") and not first_shop_drive.line_close_ack_reported:
+                    first_shop_drive.line_close_ack_reported = True
+                    record_test_event("shop_call_line_finish_ack", reliability=packet.get("reliability"))
+                if tutorial_walk_state != "shop_call_wait_quest":
+                    tutorial_walk_state = "shop_call_wait_quest"
+                    tutorial_trace.append("24/7: окончание звонка отправлено; ждём повторное открытие того же задания")
+                return True
             # The recording keeps the driving quest until the actual interior
             # transition. Do not require a separate entry task or a visible icon.
             if (story_route.first_shop_entry_task(tutorial_task) or
@@ -2173,6 +2200,17 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         return True
                     if first_shop_entry.entered(interior):
                         entry_state("shop_entry_inside", "сервер сменил интерьер; ждём новое задание")
+                        return True
+                    reply = first_shop_entry.progress_reply(time.monotonic())
+                    if reply is not None:
+                        first_shop_entry.progress_sent = True
+                        tutorial_payloads[build_json_packet(InterfaceID.NOTIFICATION, reply)] = "shop_entry_progress_reply"
+                        queued = bool(bot.session.send_json(InterfaceID.NOTIFICATION, reply,
+                                                           packet_name="interface_notification_response"))
+                        transport_diagnostics.mark("shop_entry_progress_reply", "queued", queued)
+                        record_test_event("shop_entry_progress_reply", queued=queued)
+                        entry_state("shop_entry_progress", "уведомление о сохранении прогресса подтверждено" if queued
+                                    else "не удалось подтвердить уведомление о сохранении прогресса")
                         return True
                     if frozen is True or tutorial_npc or npc_keys:
                         entry_state("shop_entry_wait", "ожидается доступное управление персонажем")
@@ -2215,6 +2253,9 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                               map_icons=safe_interface_value(map_icons),
                                               checkpoint=safe_interface_value(checkpoint),
                                               race_checkpoint=safe_interface_value(race_checkpoint),
+                                              call_quest_restored=first_shop_drive.call_quest_restored,
+                                              progress_seen=first_shop_entry.progress_payload is not None,
+                                              progress_sent=first_shop_entry.progress_sent,
                                               call_transport=transport_diagnostics.snapshot()["packets"].get("shop_call_line_finish", {}))
                     point = story_route.first_shop_entry_marker(map_icons, pos)
                     if point is None and (first_shop_drive.done or story_route.first_shop_entry_task(tutorial_task)):
@@ -2266,12 +2307,15 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         transport_diagnostics.mark("shop_call_line_finish", "requested_at")
                         queued = story_route.finish_call_line(bot.session)
                         transport_diagnostics.mark("shop_call_line_finish", "queued", queued)
-                        tutorial_trace.append("24/7: завершение реплики (c=2) " +
+                        tutorial_trace.append("24/7: завершение реплики по PCAP (c=1, reliable=2) " +
                                               ("поставлено в очередь" if queued else "не отправлено"))
-                        record_test_event("shop_call_line_close", queued=queued, action=2)
+                        record_test_event("shop_call_line_close", queued=queued, action=1, expected_reliability=2)
                         if not queued:
                             first_shop_drive.failed = "line_finish_not_queued"
                             tutorial_walk_state = "shop_call_failed"
+                            return True
+                        if not first_shop_drive.call_quest_restored:
+                            tutorial_walk_state = "shop_call_wait_quest"
                             return True
                     if first_shop_drive.line_close_sent and not first_shop_drive.line_close_ack_reported:
                         packet = transport_diagnostics.snapshot()["packets"].get("shop_call_line_finish", {})

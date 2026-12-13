@@ -64,9 +64,20 @@ class FirstShopDriveTests(unittest.TestCase):
         session = Mock()
         session.send_json.return_value = True
         self.assertTrue(finish_call_line(session))
-        session.send_json.assert_called_once_with(114, {"c": 2}, packet_name="interface_sync")
+        session.send_json.assert_called_once_with(114, {"c": 1}, packet_name="interface_npc_dialog_response")
         session.send_json.return_value = False
         self.assertFalse(finish_call_line(session))
+
+    def test_quest_must_be_reopened_after_line_completion(self):
+        route = FirstShopDrive()
+        route.call_answered = True
+        self.assertFalse(route.observe_quest("Отправиться в магазин 24/7"))
+        self.assertFalse(route.call_quest_restored)
+        route.line_close_sent = True
+        self.assertFalse(route.observe_quest("Купить аптечку"))
+        self.assertTrue(route.observe_quest("Отправиться в магазин 24/7"))
+        self.assertTrue(route.call_quest_restored)
+        self.assertFalse(route.observe_quest("Отправиться в магазин 24/7"))
 
     def test_parking_marker_does_not_target_door(self):
         from story_route import FIRST_SHOP_ENTRANCE, first_shop_parking_marker

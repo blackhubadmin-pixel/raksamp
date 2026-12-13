@@ -1568,6 +1568,8 @@ async def run_slava_test(shared, chat, ip, port, nick):
             if current and (not snapshots or snapshots[-1]["status"] != current):
                 snapshots.append({"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                   "status": current})
+                if len(snapshots) > 180:
+                    del snapshots[20]
             return current
         return {}
 
@@ -1579,42 +1581,41 @@ async def run_slava_test(shared, chat, ip, port, nick):
             result = "cancelled"
         else:
             shared["batch_attempted"] = 1
-            process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, "auto", None, None, True, tutorial_test=True)
+            process, status = await asyncio.to_thread(rakbot.launch, ip, port, nick, "auto", None, None, True, tutorial_test=True, auto_upgrade=False)
             entry = {"process": process, "status": status, "nick": nick,
                      "endpoint": f"{ip}:{port}", "proxy": False, "proxy_slot": None,
                      "mode": "auto", "tutorial_enabled": True}
             shared["bots"][1] = entry
             loop = asyncio.get_running_loop()
-            deadline = loop.time() + 120
-            waiting_since = None
-            waiting_stage = None
+            deadline = loop.time() + 1200
+            last_progress_at = loop.time()
+            previous_progress = None
             while True:
                 details = capture()
                 if shared["stop_launch"]:
                     result = "cancelled"
                     break
-                if details.get("tutorial") == "kiosk_menu_open":
-                    result = "kiosk_menu_open"
-                    break
                 if process.poll() is not None:
                     result = "process_exited"
                     break
                 stage = details.get("tutorial")
-                if stage == "kiosk_hint_close_failed":
+                if stage in ("kiosk_hint_close_failed", "walk_failed", "interaction_failed", "kiosk_pickup_failed"):
                     result = stage
                     break
-                if stage in ("kiosk_wait_button", "kiosk_pickup_requested", "kiosk_hint_open",
-                             "kiosk_hint_close_requested", "kiosk_hint_closed"):
-                    if waiting_since is None or waiting_stage != stage:
-                        waiting_since = loop.time()
-                        waiting_stage = stage
-                    elif loop.time() - waiting_since >= 20:
-                        result = stage + "_timeout"
-                        break
-                else:
-                    waiting_since = None
-                    waiting_stage = None
-                if loop.time() >= deadline:
+                character = details.get("character") or {}
+                position = character.get("position")
+                rounded = tuple(round(v, 1) for v in position) if isinstance(position, (list, tuple)) and len(position) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in position) else None
+                progress = (details.get("state"), details.get("tutorial_task"), stage,
+                            rounded, character.get("sync"), character.get("interior"))
+                now = loop.time()
+                if progress != previous_progress:
+                    previous_progress = progress
+                    last_progress_at = now
+                if now >= deadline:
+                    break
+                idle_limit = 75 if details.get("tutorial_task") else 120
+                if now - last_progress_at >= idle_limit:
+                    result = (stage or "waiting_quest") + "_timeout"
                     break
                 await asyncio.sleep(1)
     except Exception as exc:
@@ -1639,10 +1640,14 @@ async def begin_slava_test(update, context):
     if running(context):
         await show_screen(update, "Сначала остановите запущенные RakBot.", reply_markup=menu())
         return
-    ip, port = EXAMPLE_SERVER
-    if os.environ.get("BOT_TUTORIAL_TEST_ENDPOINT") != f"{ip}:{port}":
-        await show_screen(update, "Для разрешённого теста укажите BOT_TUTORIAL_TEST_ENDPOINT="
-                          + f"{ip}:{port}" + " в настройках хостинга.", reply_markup=menu())
+    endpoint = os.environ.get("BOT_TUTORIAL_TEST_ENDPOINT", "").strip()
+    try:
+        ip, port = parse_server_endpoint(endpoint)
+        if port is None or endpoint != f"{ip}:{port}":
+            raise ValueError("Invalid endpoint")
+    except ValueError:
+        await show_screen(update, "Для разрешённого теста задайте BOT_TUTORIAL_TEST_ENDPOINT в формате IP:порт "
+                          "в переменных хостинга.", reply_markup=menu())
         return
     context.user_data.clear()
     shared = context.bot_data
@@ -1651,8 +1656,8 @@ async def begin_slava_test(update, context):
     shared.update(batch=secrets.token_hex(4), batch_total=1, batch_attempted=0, stop_launch=False)
     nick = rakbot.random_nick(ip, port, set())
     shared["launch_task"] = asyncio.create_task(run_slava_test(shared, update.effective_chat, ip, port, nick))
-    await show_screen(update, "Тест запущен: один новый аккаунт, без прокси и автосообщений. "
-                      "После завершения будет отправлен JSON-отчёт.", reply_markup=menu())
+    await show_screen(update, f"Тест запущен: {ip}:{port}, один новый аккаунт, без прокси, автопрокачки и автосообщений. "
+                      "После остановки или отсутствия прогресса будет отправлен JSON-отчёт.", reply_markup=menu())
 
 
 def format_cbt2_upgrade_log(cbt2_info: dict | None, *, max_trace: int | None = None) -> str:

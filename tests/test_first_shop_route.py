@@ -1,5 +1,5 @@
 import unittest
-from story_route import FIRST_SHOP_ROUTE, FirstShopDrive, first_shop_task
+from story_route import FIRST_SHOP_ROUTE, CALL_GATE_INDEX, FirstShopDrive, first_shop_task, slava_call_type
 
 
 class FirstShopDriveTests(unittest.TestCase):
@@ -11,12 +11,26 @@ class FirstShopDriveTests(unittest.TestCase):
     def test_full_path(self):
         route = FirstShopDrive()
         position = FIRST_SHOP_ROUTE[0]
-        for target in FIRST_SHOP_ROUTE[1:]:
+        for index, target in enumerate(FIRST_SHOP_ROUTE[1:], 1):
+            if index == CALL_GATE_INDEX + 1:
+                self.assertIsNone(route.next_point(position, False))
+                self.assertTrue(route.waiting_call)
+                route.observe_call({'o': 1, 'h': 'Дядя Слава', 'b': 'Ответить', 't': 2})
+                self.assertEqual(route.call_type, 2)
+                route.call_answered = True
+                self.assertTrue(route.waiting_call)
+                route.observe_quest('Отправиться в магазин 24/7')
+                self.assertFalse(route.waiting_call)
             self.assertEqual(route.next_point(position, False), target)
             self.assertIsNone(route.next_point(position, True))
             position = target
         self.assertIsNone(route.next_point(position, False))
         self.assertTrue(route.done)
+
+    def test_call_requires_actual_header_and_button(self):
+        self.assertEqual(slava_call_type({'o': 1, 'h': 'Дядя Слава', 'b': 'Ответить', 't': 2}), 2)
+        self.assertIsNone(slava_call_type({'o': 1, 'h': 'Другой игрок', 'b': 'Ответить', 't': 2}))
+        self.assertIsNone(slava_call_type({'o': 1, 'h': 'Дядя Слава', 'b': 'Отклонить', 't': 2}))
 
     def test_wrong_spawn(self):
         route = FirstShopDrive()

@@ -1838,7 +1838,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 tutorial_walk_state = "waiting_checkpoint"
                 return_wait_reason = None
                 if tutorial_test:
-                    first_shop_drive.reset()
+                    if not (story_route.first_shop_task(tutorial_task) and story_route.first_shop_task(task)):
+                        first_shop_drive.reset()
                     if normalize(task) == "подойти к парковке автомобилей":
                         engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
                         rental_answered = None
@@ -1848,6 +1849,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_interaction_attempted = False
                     tutorial_last_point = None
                     tutorial_npc_answered = None
+            if tutorial_test and story_route.first_shop_task(task):
+                first_shop_drive.observe_quest(task)
             tutorial_task = task
             tutorial_quest_active = " ".join(str(text).casefold().split()) == "подойти к дяде славе"
             if tutorial_quest_active:
@@ -1967,6 +1970,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                  cbt2_setup.INTERFACE_NEWS_HUB: "Новости"}
         with lock:
             cbt2_auto.on_receive_json(interface_id, data)
+            if tutorial_test and interface_id == InterfaceID.CALL_NOTIFICATION and story_route.first_shop_task(tutorial_task):
+                first_shop_drive.observe_call(data)
             if tutorial_test and interface_id in (InterfaceID.CALL_NOTIFICATION, InterfaceID.NOTIFICATION):
                 source = "ordinary" if interface_id == InterfaceID.NOTIFICATION else "call"
                 if data.get("o") == 1 and story_live.engine_task(tutorial_task):
@@ -2086,7 +2091,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if data.get("c") == 1 and data.get("o") != 1 and interface_id in names:
                 if interface_id == InterfaceID.QUEST_TASK:
                     tutorial_quest_active = False
-                    if not (tutorial_test and story_live.preserve_kiosk_task(
+                    if tutorial_test and story_route.first_shop_task(tutorial_task) and not first_shop_drive.done:
+                        first_shop_drive.hud_hidden = True
+                        tutorial_trace.append("24/7: HUD закрыт; сохраняем маршрут до указания Славы")
+                    elif not (tutorial_test and story_live.preserve_kiosk_task(
                             tutorial_task, tutorial_walk_state)):
                         tutorial_task = None
                         live_food_action = None
@@ -2125,6 +2133,21 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 if first_shop_drive.failed:
                     return True
                 try:
+                    if first_shop_drive.waiting_call:
+                        if api.getbottargetposition() is not None:
+                            api.StopMoveToCoord(reason="slava_call")
+                            first_shop_drive.pending = False
+                            return True
+                        if first_shop_drive.call_type is not None and not first_shop_drive.call_answered:
+                            first_shop_drive.call_answered = True
+                            tutorial_walk_state = "shop_call_answered"
+                            api.send_call_notification_response(notification_type=first_shop_drive.call_type, button=1)
+                            tutorial_trace.append("24/7: звонок Дяди Славы — «Ответить» отправлено")
+                            record_test_event("shop_call_answered", notification_type=first_shop_drive.call_type)
+                        elif not first_shop_drive.call_answered and tutorial_walk_state != "shop_call_wait":
+                            tutorial_walk_state = "shop_call_wait"
+                            tutorial_trace.append("24/7: ожидание звонка Дяди Славы")
+                        return True
                     point = first_shop_drive.next_point(api.getbotposition(), api.getbottargetposition() is not None)
                     if first_shop_drive.failed:
                         tutorial_walk_state = "shop_drive_failed"

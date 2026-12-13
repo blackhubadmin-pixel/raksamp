@@ -3561,6 +3561,8 @@ def tutorial_summary(details, enabled):
         "engine_start_requested": "🔑 Команда /e отправлена; ждём следующее задание",
         "shop_drive_wait": "⏳ Ожидание начала поездки в 24/7",
         "shop_drive_moving": "🚗 Поездка в 24/7 по записанному маршруту",
+        "shop_call_wait": "📞 Ожидание звонка Дяди Славы",
+        "shop_call_answered": "📞 Ответ отправлен; ждём указание ехать дальше",
         "shop_drive_arrived": "⏳ Достигнута точка у 24/7; ждём задание",
         "shop_drive_failed": "⚠️ Маршрут до 24/7 остановлен",
         "engine_start_failed": "⚠️ Ошибка подтверждения запуска двигателя",

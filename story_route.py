@@ -43,6 +43,20 @@ def first_shop_task(task):
                                "отправьтесь в магазин '24/7'")
 
 
+# The call is visible at about 01:24 of 39074.mp4, near (2237,-2096,21).
+# Point 22 is the closest sampled route point; live call events take precedence.
+CALL_GATE_INDEX = 21
+
+
+def slava_call_type(data):
+    if not isinstance(data, dict) or data.get("o") != 1:
+        return None
+    if normalize(data.get("h")) != "дядя слава" or normalize(data.get("b")) != "ответить":
+        return None
+    kind = data.get("t")
+    return kind if type(kind) is int and 0 <= kind <= 255 else None
+
+
 def valid_position(point):
     return isinstance(point, (tuple, list)) and len(point) == 3 and all(
         type(v) in (int, float) and math.isfinite(v) for v in point)
@@ -56,6 +70,29 @@ class FirstShopDrive:
         self.index = None
         self.pending = False
         self.failed = None
+        self.call_type = None
+        self.call_answered = False
+        self.call_confirmed = False
+        self.hud_hidden = False
+
+    def observe_call(self, data):
+        kind = slava_call_type(data)
+        if kind is not None and not self.call_answered:
+            self.call_type = kind
+        elif isinstance(data, dict) and (data.get("c") == 1 or data.get("o") == 0) and not self.call_answered:
+            self.call_type = None
+
+    def observe_quest(self, task):
+        if first_shop_task(task):
+            self.hud_hidden = False
+            if self.call_answered:
+                self.call_confirmed = True
+
+    @property
+    def waiting_call(self):
+        return (not self.call_confirmed and
+                (self.call_type is not None or self.call_answered or self.hud_hidden
+                 or (self.index is not None and self.index > CALL_GATE_INDEX)))
 
     def next_point(self, position, moving):
         if self.failed or not valid_position(position):
@@ -75,7 +112,9 @@ class FirstShopDrive:
             self.index += 1
         while self.index < len(FIRST_SHOP_ROUTE) and math.dist(position, FIRST_SHOP_ROUTE[self.index]) <= 2:
             self.index += 1
-        if self.done:
+            if self.waiting_call:
+                break
+        if self.waiting_call or self.done:
             return None
         self.pending = True
         return FIRST_SHOP_ROUTE[self.index]

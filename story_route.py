@@ -76,6 +76,8 @@ class FirstShopDrive:
         self.call_confirmed = False
         self.call_closed = False
         self.call_ack_reported = False
+        self.call_line_end = None
+        self.line_close_sent = False
         self.hud_hidden = False
 
     def observe_call(self, data):
@@ -94,17 +96,28 @@ class FirstShopDrive:
             if self.call_answered:
                 self.call_confirmed = True
 
-    def observe_instruction(self, text):
-        """A new explicit driving instruction can arrive as an NPC subtitle."""
+    def observe_instruction(self, text, duration=None, now=None):
+        """The recorded successful call permits driving while the NPC speaks."""
         if not self.call_answered or self.call_confirmed:
             return False
         text = normalize(text)
+        if (text.startswith("дядя слава: алло!") and "аккуратней там за рулем" in text
+                and "чтоб ни царапины" in text):
+            self.call_confirmed = True
+            if (type(duration) in (int, float) and math.isfinite(duration) and 0 < duration <= 60
+                    and type(now) in (int, float) and math.isfinite(now)):
+                self.call_line_end = now + duration
+            return True
         if re.search(r'\b(?:не|нельзя|остановись|остановитесь|погоди|подожди)\b', text):
             return False
         if 'магазин' in text and re.search(r'\b(?:езжай|езжайте|поезжай|поезжайте|отправляйся|отправляйтесь|продолжай|продолжайте|ехать|отправиться)\b', text):
             self.call_confirmed = True
             return True
         return False
+
+    def needs_line_close(self, now):
+        return (self.call_line_end is not None and not self.line_close_sent
+                and self.hud_hidden and now >= self.call_line_end)
 
     def observe_destination(self, point):
         """Require a newly issued live destination marker near the recorded shop."""

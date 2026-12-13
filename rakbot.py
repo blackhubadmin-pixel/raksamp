@@ -1733,10 +1733,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         if tutorial_test and story_route.first_shop_task(tutorial_task):
             with lock:
                 if first_shop_drive.call_answered:
-                    matched = first_shop_drive.observe_instruction(text)
+                    matched = first_shop_drive.observe_instruction(text, duration, time.monotonic())
                     record_test_event("shop_call_npc_line", text=safe_interface_value(clean(text)[:240]), continue_drive=matched)
                     if matched:
-                        tutorial_trace.append("24/7: получено указание NPC ехать к магазину")
+                        tutorial_trace.append("24/7: подтверждена реплика Славы; можно продолжить поездку")
 
     @emitter.on("onNotification", sync=True)
     def on_notification(api, text, button, has_button):
@@ -2149,6 +2149,12 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 if first_shop_drive.failed:
                     return True
                 try:
+                    if first_shop_drive.needs_line_close(time.monotonic()):
+                        first_shop_drive.line_close_sent = True
+                        queued = bool(api.close_npc_dialog())
+                        tutorial_trace.append("24/7: реплика закончилась; закрытие интерфейса NPC " +
+                                              ("отправлено" if queued else "не отправлено"))
+                        record_test_event("shop_call_line_close", queued=queued)
                     if first_shop_drive.waiting_call:
                         if api.getbottargetposition() is not None:
                             api.StopMoveToCoord(reason="slava_call")

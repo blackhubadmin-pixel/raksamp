@@ -46,6 +46,18 @@ class FirstShopDriveTests(unittest.TestCase):
         self.assertFalse(route.observe_destination(FIRST_SHOP_ROUTE[0]))
         self.assertTrue(route.observe_destination(FIRST_SHOP_ROUTE[-1]))
 
+    def test_observed_call_line_resumes_and_times_close(self):
+        route = FirstShopDrive()
+        route.call_answered = True
+        route.hud_hidden = True
+        line = 'Дядя Слава: Алло! Эй, забыл сказать. Аккуратней там за рулем. Чтоб ни царапины.'
+        self.assertTrue(route.observe_instruction(line, 9.0, 100.0))
+        self.assertFalse(route.waiting_call)
+        self.assertFalse(route.needs_line_close(108.9))
+        self.assertTrue(route.needs_line_close(109.0))
+        route.line_close_sent = True
+        self.assertFalse(route.needs_line_close(120.0))
+
     def test_close_is_not_confirmation(self):
         route = FirstShopDrive()
         route.call_answered = True

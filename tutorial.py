@@ -187,3 +187,29 @@ def kiosk_hint_update(data):
     if data.get("c") == 1 and ("id" not in data or is_food_hint):
         return "close"
     return None
+
+
+def parking_map_target(task, icons, position, sync_state, frozen, previous_slava=None):
+    """Use a unique nearby live parking quest marker, never recorded coordinates."""
+    if normalize(task) != "подойти к парковке автомобилей":
+        return None
+    if not isinstance(icons, dict):
+        return None
+    candidates = []
+    for marker in icons.values():
+        if not isinstance(marker, dict) or marker.get("type") != 85 or marker.get("style") != 0:
+            continue
+        point = marker.get("position")
+        if not isinstance(point, (tuple, list)) or len(point) != 3:
+            continue
+        if not all(type(v) in (float, int) and math.isfinite(v) for v in point):
+            continue
+        candidates.append(tuple(point))
+    if len(candidates) != 1:
+        return None
+    point = candidates[0]
+    if (isinstance(previous_slava, (tuple, list)) and len(previous_slava) == 3
+            and all(type(v) in (float, int) and math.isfinite(v) for v in previous_slava)
+            and math.dist(previous_slava, point) <= 4):
+        return None  # The old NPC marker may still be visible.
+    return walk_target(task, point, position, sync_state, frozen)

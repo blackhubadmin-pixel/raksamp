@@ -30,7 +30,7 @@ from story_reference import reference_matches
 import story_live
 import story_dialogs
 from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
-                      normalize, npc_answer, slava_interaction_ready,
+                      normalize, npc_answer, parking_map_target, slava_interaction_ready,
                       slava_map_target, slava_marker, slava_return_target, walk_target)
 
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
@@ -3018,6 +3018,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                 if kiosk is not None:
                                     point = walk_target(task, kiosk[1], position, sync, frozen)
                                     source = "MapIcon + pickup"
+                                if point is None and tutorial_test:
+                                    point = parking_map_target(task, map_icons, position, sync, frozen, slava_previous_point)
+                                    if point is not None:
+                                        source = "MapIcon: парковка"
                         if point == tutorial_last_point:
                             point = None
                         interact = (not respond and not npc_keys and not npc

@@ -29,6 +29,7 @@ from transport_diagnostics import TutorialTransportDiagnostics
 from story_reference import reference_matches
 import story_live
 import story_dialogs
+import story_route
 from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
                       normalize, npc_answer, parking_interaction_ready, parking_map_target, slava_interaction_ready,
                       slava_map_target, slava_marker, slava_return_target, walk_target)
@@ -1449,6 +1450,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     live_food_action = None
     live_action_attempts = set()
     rental_answered = None
+    first_shop_drive = story_route.FirstShopDrive()
     engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False, "command_sent": False}
     vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
@@ -1836,6 +1838,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 tutorial_walk_state = "waiting_checkpoint"
                 return_wait_reason = None
                 if tutorial_test:
+                    first_shop_drive.reset()
                     if normalize(task) == "подойти к парковке автомобилей":
                         engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
                         rental_answered = None
@@ -2112,6 +2115,37 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 return False
             car_task = story_live.slava_car_task(tutorial_task)
             engine_task = story_live.engine_command_task(tutorial_task)
+            if story_route.first_shop_task(tutorial_task):
+                tutorial_walk_attempted = True
+                if api.getbotsyncstate() != "vehicle" or frozen is True or tutorial_npc or npc_keys:
+                    if tutorial_walk_state != "shop_drive_wait":
+                        tutorial_walk_state = "shop_drive_wait"
+                        tutorial_trace.append("24/7: ожидание состояния водителя")
+                    return True
+                if first_shop_drive.failed:
+                    return True
+                try:
+                    point = first_shop_drive.next_point(api.getbotposition(), api.getbottargetposition() is not None)
+                    if first_shop_drive.failed:
+                        tutorial_walk_state = "shop_drive_failed"
+                        tutorial_trace.append("24/7: маршрут остановлен — " + first_shop_drive.failed)
+                        record_test_event("shop_drive_failed", reason=first_shop_drive.failed)
+                    elif first_shop_drive.done:
+                        if tutorial_walk_state != "shop_drive_arrived":
+                            tutorial_walk_state = "shop_drive_arrived"
+                            tutorial_trace.append("24/7: достигнута последняя точка записи; ждём новое задание")
+                            record_test_event("shop_drive_arrived")
+                    elif point is not None:
+                        api.MoveToCoord(*point, mode="vehicle", completion_distance=1.5, stop_on_dialog=True)
+                        tutorial_walk_state = "shop_drive_moving"
+                        tutorial_trace.append(f"24/7: точка {first_shop_drive.index + 1}/{len(story_route.FIRST_SHOP_ROUTE)}")
+                        record_test_event("shop_drive_waypoint", index=first_shop_drive.index, position=point)
+                except Exception as exc:
+                    first_shop_drive.failed = type(exc).__name__
+                    tutorial_walk_state = "shop_drive_failed"
+                    tutorial_trace.append("24/7: ошибка движения — " + type(exc).__name__)
+                    record_test_event("shop_drive_failed", reason=type(exc).__name__)
+                return True
             if engine_task and not vehicle_hint["open"]:
                 tutorial_walk_attempted = True
                 if engine_prompt["command_sent"]:
@@ -2453,6 +2487,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
             slava_previous_point = return_wait_reason = None
             rental_answered = None
+            first_shop_drive.reset()
             engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
             vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0
@@ -2770,6 +2805,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 "tutorial": ((tutorial_walk_state if tutorial_walk_attempted else
                               "car_wait_assignment" if tutorial_test and story_live.slava_car_task(tutorial_task) else
                               "engine_wait_driver" if tutorial_test and story_live.engine_command_task(tutorial_task) else
+                              "shop_drive_wait" if tutorial_test and story_route.first_shop_task(tutorial_task) else
                               "waiting_checkpoint" if normalize(tutorial_task) in WALK_TASKS else
                               "manual_stage" if tutorial_task else "waiting_quest") if tutorial else
                              "skip_error" if tutorial_skip_error else

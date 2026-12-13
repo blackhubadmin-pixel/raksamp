@@ -38,6 +38,15 @@ def food_action(task, data):
     return None
 
 
+def close_kiosk_hint(session):
+    """Use the native client's reliable (unordered) UI delivery.
+
+    In the pinned PyRakBR sender, a distinct unlisted packet name resolves
+    to RELIABLE rather than the ordered generic interface_sync profile.
+    """
+    return bool(session.send_json(87, {'c': 1}, packet_name='interface_kiosk_hint_close'))
+
+
 def preserve_kiosk_task(task, state):
     """The quest HUD closes immediately before the kiosk shop opens."""
     return norm(task) == 'перекусить в уличном киоске' and state in (

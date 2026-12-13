@@ -1975,7 +1975,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 hint_update = kiosk_hint_update(data)
                 if hint_update == "open" and tutorial_walk_state == "kiosk_pickup_requested":
                     tutorial_walk_state = "kiosk_hint_open"
-                    kiosk_hint_next_at = time.monotonic() + 1.0
+                    kiosk_hint_next_at = time.monotonic() + 2.7
                     tutorial_trace.append("Киоск: открыта подсказка о еде (интерфейс 87, ID 23)")
                 elif hint_update == "close" and tutorial_walk_state in (
                         "kiosk_hint_open", "kiosk_hint_close_requested"):
@@ -3064,11 +3064,11 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                     record_test_event("kiosk_hint_close_attempt", attempt=kiosk_hint_attempts)
                             if still_open:
                                 transport_diagnostics.mark("kiosk_hint_close", "requested_at")
-                                queued = bot.api.close_interface(KIOSK_HINT_INTERFACE)
+                                queued = story_live.close_kiosk_hint(bot.session)
                                 transport_diagnostics.mark("kiosk_hint_close", "queued", bool(queued))
                                 with lock:
                                     record_test_event("kiosk_hint_close_result", attempt=kiosk_hint_attempts, queued=bool(queued))
-                                    tutorial_trace.append(f"Киоск: закрытие 87, попытка {kiosk_hint_attempts}/3; "
+                                    tutorial_trace.append(f"Киоск: закрытие 87 (RELIABLE), попытка {kiosk_hint_attempts}/3; "
                                                           + ("запрос поставлен в очередь" if queued else "не отправлен"))
                                     if not queued and tutorial_walk_state == "kiosk_hint_close_requested":
                                         tutorial_walk_state = "kiosk_hint_close_failed"

@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from story_live import Action, food_action, vehicle_dialog_action, execute, preserve_kiosk_task
+from story_live import Action, food_action, vehicle_dialog_action, execute, preserve_kiosk_task, close_kiosk_hint
 
 
 class StoryLiveTests(unittest.TestCase):
@@ -21,6 +21,14 @@ class StoryLiveTests(unittest.TestCase):
                      {'o': 0, 'm': 100000}, {'o': 1, 'm': 100000, 'items': []}):
             self.assertIsNone(food_action(task, data))
         self.assertIsNone(food_action('Вернуться к дяде Славе', {'o': 1, 'm': 100000}))
+
+    def test_kiosk_close_uses_distinct_delivery_profile(self):
+        session = Mock()
+        session.send_json.return_value = True
+        self.assertTrue(close_kiosk_hint(session))
+        session.send_json.assert_called_once_with(87, {'c': 1}, packet_name='interface_kiosk_hint_close')
+        session.send_json.return_value = False
+        self.assertFalse(close_kiosk_hint(session))
 
     def test_kiosk_hud_close_before_menu(self):
         task = 'Перекусить в уличном киоске'

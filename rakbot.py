@@ -1964,7 +1964,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if tutorial_test and interface_id == InterfaceID.SHOP_FOOD:
                 live_food_action = story_live.food_action(tutorial_task, data)
                 if data.get('o') == 1 and live_food_action is None:
-                    tutorial_trace.append('Киоск: ID чая за 30 не подтверждён данными меню')
+                    tutorial_trace.append('Киоск: формат меню не подтверждён; покупка не отправлена')
             if money_transfer is not None:
                 money_transfer.on_interface(interface_id, data)
             if tutorial_test and tutorial_seen:
@@ -2059,9 +2059,13 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if data.get("c") == 1 and data.get("o") != 1 and interface_id in names:
                 if interface_id == InterfaceID.QUEST_TASK:
                     tutorial_quest_active = False
-                    tutorial_task = None
-                    live_food_action = None
-                    live_action_attempts.clear()
+                    if not (tutorial_test and story_live.preserve_kiosk_task(
+                            tutorial_task, tutorial_walk_state)):
+                        tutorial_task = None
+                        live_food_action = None
+                        live_action_attempts.clear()
+                    else:
+                        tutorial_trace.append("Киоск: HUD задания закрыт; сохраняем этап до нового задания")
                 if interface_id == InterfaceID.NPC_DIALOG:
                     npc_keys.clear()
                     tutorial_npc = None

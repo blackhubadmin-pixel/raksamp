@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from story_live import Action, food_action, vehicle_dialog_action, execute
+from story_live import Action, food_action, vehicle_dialog_action, execute, preserve_kiosk_task
 
 
 class StoryLiveTests(unittest.TestCase):
@@ -13,6 +13,21 @@ class StoryLiveTests(unittest.TestCase):
 
     def test_ambiguous_food(self):
         self.assertIsNone(food_action('Перекусить в уличном киоске', {'o': 1, 'items': [{'name': 'Чай', 'id': i, 'price': 30} for i in (42, 43)]}))
+
+    def test_captured_kiosk_menu(self):
+        task = 'Перекусить в уличном киоске'
+        self.assertEqual(food_action(task, {'o': 1, 'm': 100000}), Action('food', 32))
+        for data in ({'o': 1}, {'o': 1, 'm': 29}, {'o': 1, 'm': True},
+                     {'o': 0, 'm': 100000}, {'o': 1, 'm': 100000, 'items': []}):
+            self.assertIsNone(food_action(task, data))
+        self.assertIsNone(food_action('Вернуться к дяде Славе', {'o': 1, 'm': 100000}))
+
+    def test_kiosk_hud_close_before_menu(self):
+        task = 'Перекусить в уличном киоске'
+        self.assertTrue(preserve_kiosk_task(task, 'kiosk_hint_close_requested'))
+        self.assertTrue(preserve_kiosk_task(task, 'kiosk_hint_closed'))
+        self.assertFalse(preserve_kiosk_task(task, 'waiting_checkpoint'))
+        self.assertFalse(preserve_kiosk_task('Вернуться к дяде Славе', 'kiosk_hint_closed'))
 
     def test_vehicle(self):
         d = {'dialog_id': 7, 'dialog_style': 5, 'dialog_title': 'Вызов транспорта', 'dialog_button1': 'Выбрать', 'dialog_info': 'Номер\tНазвание\tСтоимость\n1\tЛасточка дяди Славы\tБесплатно'}

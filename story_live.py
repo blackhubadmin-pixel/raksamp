@@ -29,7 +29,21 @@ def food_action(task, data):
             if (norm(item.get('name')) == 'чай' and type(item_id) is int and item_id >= 0
                     and type(item.get('price')) is int and item['price'] == 30):
                 candidates.add(item_id)
-    return Action('food', next(iter(candidates))) if len(candidates) == 1 else None
+    if len(candidates) == 1:
+        return Action('food', next(iter(candidates)))
+    # The captured kiosk menu has only an open flag and balance; the catalog
+    # is client-side. Item 32 was purchased in the authorized test capture.
+    if set(data) == {'o', 'm'} and type(data.get('m')) is int and data['m'] >= 30:
+        return Action('food', 32)
+    return None
+
+
+def preserve_kiosk_task(task, state):
+    """The quest HUD closes immediately before the kiosk shop opens."""
+    return norm(task) == 'перекусить в уличном киоске' and state in (
+        'kiosk_hint_open', 'kiosk_hint_close_requested', 'kiosk_hint_closed',
+        'kiosk_reopen_requested', 'kiosk_hint_reopened', 'kiosk_menu_open',
+    )
 
 
 def vehicle_dialog_action(task, dialog):

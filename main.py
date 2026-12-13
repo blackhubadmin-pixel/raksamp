@@ -3559,6 +3559,12 @@ def tutorial_summary(details, enabled):
     if task:
         lines.append("Задание: " + str(task)[:300])
     lines.append("Этап: " + action)
+    if enabled:
+        refs = details.get("story_reference") or []
+        if refs:
+            lines.append("Видео (возможные места): " + ", ".join(
+                f"{item['at_seconds'] // 60}:{item['at_seconds'] % 60:02d} — {item['description']}"
+                for item in refs[:3]))
     trace = details.get("tutorial_trace") or []
     if enabled and trace:
         lines.append("Последнее событие: " + " ".join(str(trace[-1]).split())[:250])

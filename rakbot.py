@@ -26,6 +26,7 @@ import cbt2_setup
 import cbt2_transfer
 from chatmatch import parse_chat_line, is_repeatable, is_allowed_autotext
 from transport_diagnostics import TutorialTransportDiagnostics
+from story_reference import reference_matches
 from tutorial import (WALK_TASKS, normalize, npc_answer, walk_target,
                       slava_map_target, slava_interaction_ready, kiosk_marker)
 
@@ -1656,6 +1657,9 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     @emitter.on("onShowDialog", sync=True)
     def on_dialog(api, dialog_id, style, title, info, button1, button2):
         set_screen("Диалог", f"{title or ''}\n{info or ''}", (button1, button2))
+        with lock:
+            record_test_event("story_dialog", dialog_id=dialog_id, style=style,
+                              title=clean(title)[:200], buttons=[clean(button1)[:80], clean(button2)[:80]])
 
     @emitter.on("OnShowTextDraw", sync=True)
     def on_textdraw(api, textdraw_id, info):
@@ -1708,6 +1712,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             npc_keys.update(item["key"] for item in choices if isinstance(item, dict) and type(item.get("key")) is int)
             if tutorial:
                 tutorial_npc = (name, text, choices)
+                record_test_event("story_npc", name=clean(name)[:120], choices=labels[:20])
                 tutorial_trace.append(clean("NPC: " + str(name) + " | " + " | ".join(labels))[:400])
 
     @emitter.on("onDialogNPC", sync=True)
@@ -1751,6 +1756,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             checkpoint = [x, y, z, radius]
             if tutorial:
                 tutorial_trace.append(f"Checkpoint: {checkpoint}")
+                record_test_event("story_checkpoint", position=checkpoint)
 
     @emitter.on("OnDisableCheckpoint", sync=True)
     def on_checkpoint_off(api):
@@ -1766,6 +1772,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                "next": list(next_position), "radius": radius}
             if tutorial:
                 tutorial_trace.append(f"RaceCheckpoint: {race_checkpoint}")
+                record_test_event("story_race_checkpoint", checkpoint=race_checkpoint)
 
     @emitter.on("OnDisableRaceCheckpoint", sync=True)
     def on_race_checkpoint_off(api):
@@ -1817,6 +1824,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_quest_active = " ".join(str(text).casefold().split()) == "подойти к дяде славе"
             if tutorial_quest_active:
                 tutorial_seen = True
+            record_test_event("story_task", reference=reference_matches(task))
 
     def safe_interface_value(value, depth=0):
         if depth > 12:
@@ -2535,6 +2543,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 "cbt2_setup": cbt2_auto.snapshot(),
                 "cbt2_money_transfer": money_transfer.snapshot() if money_transfer is not None else None,
                 "tutorial_task": tutorial_task if tutorial else None,
+                "story_reference": reference_matches(tutorial_task) if tutorial else [],
                 "tutorial_trace": list(tutorial_trace) if tutorial else [],
                 "tutorial_transport": transport_diagnostics.snapshot() if tutorial else None,
                 "tutorial_interaction_check": slava_interaction_diagnostics(

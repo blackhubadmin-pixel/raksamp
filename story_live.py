@@ -105,3 +105,29 @@ def slava_car_candidate(task, vehicles, position):
         if valid_point(point) and math.dist(position, point) <= 40 and abs(position[2] - point[2]) <= 4:
             candidates.append((vid, point))
     return candidates[0] if len(candidates) == 1 else None
+
+
+VEHICLE_HINT_ID = 21
+
+
+def vehicle_hint_update(data):
+    """Client modals.json: ID 21 is the two-page Vehicle control tutorial."""
+    if not isinstance(data, dict):
+        return None
+    if data.get('o') == 1:
+        return 'open' if type(data.get('id')) is int and data['id'] == VEHICLE_HINT_ID else 'other'
+    if data.get('c') == 1 and ('id' not in data or data['id'] == VEHICLE_HINT_ID):
+        return 'close'
+    return None
+
+
+def answered_transport_dialog(task, dialog, answered):
+    """GetDialog caches the last menu; ignore only the exact answered rental menu."""
+    return (slava_car_task(task) and isinstance(dialog, dict)
+            and isinstance(answered, dict) and dialog == answered
+            and vehicle_dialog_action('подойти к парковке автомобилей', dialog) is not None)
+
+
+def close_vehicle_hint(session):
+    """Use the existing reliable modal close format; only after observing ID 21."""
+    return bool(session.send_json(87, {'c': 1}, packet_name='interface_vehicle_hint_close'))

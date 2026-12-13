@@ -1448,6 +1448,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     tutorial_npc_answered = None
     live_food_action = None
     live_action_attempts = set()
+    rental_answered = None
+    vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
     kiosk_hint_attempts = 0
     kiosk_hint_next_at = 0.0
@@ -1820,7 +1822,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_task
         nonlocal tutorial_walk_attempted, tutorial_walk_state, live_food_action
         nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered, return_wait_reason
-        nonlocal kiosk_hint_attempts, kiosk_hint_next_at
+        nonlocal kiosk_hint_attempts, kiosk_hint_next_at, rental_answered
         set_screen("Задание", text)
         with lock:
             task = clean(text)
@@ -1833,6 +1835,9 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 tutorial_walk_state = "waiting_checkpoint"
                 return_wait_reason = None
                 if tutorial_test:
+                    if normalize(task) == "подойти к парковке автомобилей":
+                        rental_answered = None
+                        vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
                     live_food_action = None
                     live_action_attempts.clear()
                     tutorial_interaction_attempted = False
@@ -1973,6 +1978,18 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         and str(data["id"]) != account["password"]):
                     flags["id"] = data["id"]
                 record_test_event("interface_received", interface_id=interface_id, flags=flags)
+            if tutorial_test and interface_id == KIOSK_HINT_INTERFACE and (
+                    normalize(tutorial_task) == "подойти к парковке автомобилей"
+                    or story_live.slava_car_task(tutorial_task)
+                    or vehicle_hint["open"]):
+                update = story_live.vehicle_hint_update(data)
+                if update == "open" and not vehicle_hint["open"]:
+                    vehicle_hint.update(open=True, attempts=0, next_at=time.monotonic() + 2.7, queued=False)
+                    tutorial_trace.append("Ласточка: открыта подсказка «Посадка в авто» (ID 21)")
+                    record_test_event("vehicle_hint_open")
+                elif update in ("close", "other") and vehicle_hint["open"]:
+                    vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
+                    record_test_event("vehicle_hint_end", reason=update)
             if (tutorial_test and normalize(tutorial_task) == "перекусить в уличном киоске"
                     and interface_id == KIOSK_HINT_INTERFACE):
                 hint_update = kiosk_hint_update(data)
@@ -2073,13 +2090,35 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     unknown_ui.append(f"Интерфейс {interface_id}: " + " | ".join(values)[:1800])
 
     def run_story_live(api, auth_state):
-        nonlocal tutorial_walk_attempted, tutorial_walk_state
+        nonlocal tutorial_walk_attempted, tutorial_walk_state, rental_answered
         if not tutorial_test or auth_state not in ("authenticated", "submitted") or is_stopping():
             return False
         with lock:
             if tutorial_walk_state == "manual_stage" or not api.is_connected():
                 return False
-            if story_live.slava_car_task(tutorial_task):
+            car_task = story_live.slava_car_task(tutorial_task)
+            if vehicle_hint["open"] and (car_task or normalize(tutorial_task) == "подойти к парковке автомобилей"):
+                tutorial_walk_attempted = True
+                now = time.monotonic()
+                if vehicle_hint["queued"] and now >= vehicle_hint["next_at"] and frozen is not True:
+                    # Some client-side modals close locally without echoing a server close.
+                    vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
+                    tutorial_trace.append("Ласточка: закрытие подсказки отправлено; персонаж не заморожен")
+                else:
+                    if now >= vehicle_hint["next_at"] and vehicle_hint["attempts"] < 3:
+                        vehicle_hint["attempts"] += 1
+                        vehicle_hint["next_at"] = now + 2.7
+                        try:
+                            vehicle_hint["queued"] = story_live.close_vehicle_hint(bot.session)
+                        except Exception as exc:
+                            vehicle_hint["queued"] = False
+                            record_test_event("vehicle_hint_close_error", error=type(exc).__name__)
+                        record_test_event("vehicle_hint_close", attempt=vehicle_hint["attempts"], queued=vehicle_hint["queued"])
+                        tutorial_trace.append(f"Ласточка: закрытие подсказки 21, попытка {vehicle_hint['attempts']}/3")
+                    tutorial_walk_state = ("car_hint_failed" if vehicle_hint["attempts"] >= 3
+                                           and now >= vehicle_hint["next_at"] else "car_hint_wait")
+                    return True
+            if car_task:
                 def car_wait(state, reason):
                     nonlocal tutorial_walk_attempted, tutorial_walk_state
                     tutorial_walk_attempted = True
@@ -2099,7 +2138,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     car_wait("car_wait_unfreeze", "персонаж заморожен сервером")
                     return True
                 dialog = api.GetDialog()
-                if not slava_dialog_allows_interaction(dialog):
+                if not slava_dialog_allows_interaction(dialog) and not story_live.answered_transport_dialog(
+                        tutorial_task, dialog, rental_answered):
                     car_wait("car_wait_dialog", "предыдущий диалог ещё открыт; ID " + str(dialog.get("dialog_id") if isinstance(dialog, dict) else None))
                     return True
                 tutorial_walk_attempted = True
@@ -2153,11 +2193,18 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             live_action_attempts.add(action.kind)
             tutorial_walk_attempted = True
             try:
+                if action.kind == "transport":
+                    current_dialog = api.GetDialog()
+                    rental_answered = dict(current_dialog) if isinstance(current_dialog, dict) else None
                 sent = dispatch(api, action)
+                if action.kind == "transport" and not sent:
+                    rental_answered = None
                 tutorial_trace.append("Тест сюжета: " + action.kind +
                                       (" — вызов API выполнен; ждём смену задания" if sent else " — API отказал"))
                 record_test_event("story_action_dispatch", action=action.kind, dispatched=sent)
             except Exception as exc:
+                if action.kind == "transport":
+                    rental_answered = None
                 tutorial_trace.append("Тест сюжета: ошибка " + type(exc).__name__)
                 record_test_event("story_action_error", action=action.kind, error=type(exc).__name__)
             return True
@@ -2331,7 +2378,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_skip_attempts, tutorial_skip_last_at
         nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
         nonlocal tutorial_task, tutorial_walk_attempted, tutorial_walk_state
-        nonlocal tutorial_interaction_attempted
+        nonlocal tutorial_interaction_attempted, rental_answered
         nonlocal tutorial_last_point, tutorial_npc, tutorial_npc_answered, slava_previous_point, return_wait_reason
         nonlocal kiosk_hint_attempts, kiosk_hint_next_at
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
@@ -2362,6 +2409,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_walk_state = "waiting_checkpoint"
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
             slava_previous_point = return_wait_reason = None
+            rental_answered = None
+            vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0
             kiosk_hint_next_at = 0.0
             if network_failure is None:

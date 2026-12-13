@@ -61,6 +61,7 @@ class FirstShop:
         self.phase = None
         self.buy_open = False
         self.buy_sent = False
+        self.buy_dialog = None
         self.hint_due = None
         self.hint_sent = False
         self.inv_open = False
@@ -160,6 +161,7 @@ class FirstShop:
             action = choose(BUY, api.GetDialog())
             if action is not None and action.kind == "shop_medkit":
                 self.buy_sent = True
+                self.buy_dialog = dict(api.GetDialog())
                 if not api.SendDialogResponse(r=1, l=action.value):
                     self.error = "не удалось выбрать аптечку"
                 return "shop_med_buy", "выбрана аптечка в диалоге магазина"

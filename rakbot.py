@@ -1451,6 +1451,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     live_food_action = None
     live_action_attempts = set()
     rental_answered = None
+    assigned_slava_car = {"id": None}
     first_shop_drive = story_route.FirstShopDrive()
     first_shop_entry = story_route.FirstShopEntry()
     medkit_flow = story_medkit.FirstShop()
@@ -1873,6 +1874,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     if normalize(task) == "подойти к парковке автомобилей":
                         engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
                         rental_answered = None
+                        assigned_slava_car["id"] = None
                         vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
                     live_food_action = None
                     live_action_attempts.clear()
@@ -2053,6 +2055,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if tutorial_test and interface_id == KIOSK_HINT_INTERFACE and (
                     normalize(tutorial_task) == "подойти к парковке автомобилей"
                     or story_live.slava_car_task(tutorial_task)
+                    or story_live.return_car_task(tutorial_task)
                     or vehicle_hint["open"]):
                 update = story_live.vehicle_hint_update(data)
                 if update == "open" and not vehicle_hint["open"]:
@@ -2187,7 +2190,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_walk_state = "shop_med_failed"
                     tutorial_trace.append("24/7: ошибка этапа аптечки: " + type(exc).__name__)
                 return True
-            car_task = story_live.slava_car_task(tutorial_task)
+            return_car = story_live.return_car_task(tutorial_task)
+            car_task = story_live.slava_car_task(tutorial_task) or return_car
             engine_task = story_live.engine_command_task(tutorial_task)
             if (story_route.first_shop_task(tutorial_task) and first_shop_drive.line_close_sent
                     and not first_shop_drive.call_quest_restored and not first_shop_drive.failed):
@@ -2477,7 +2481,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     car_wait("car_wait_unfreeze", "персонаж заморожен сервером")
                     return True
                 dialog = api.GetDialog()
-                if not slava_dialog_allows_interaction(dialog) and not story_live.answered_transport_dialog(
+                answered_shop = (return_car and medkit_flow.buy_sent
+                                 and medkit_flow.buy_dialog is not None
+                                 and dialog == medkit_flow.buy_dialog)
+                if not slava_dialog_allows_interaction(dialog) and not answered_shop and not story_live.answered_transport_dialog(
                         tutorial_task, dialog, rental_answered):
                     car_wait("car_wait_dialog", "предыдущий диалог ещё открыт; ID " + str(dialog.get("dialog_id") if isinstance(dialog, dict) else None))
                     return True
@@ -2485,9 +2492,13 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 try:
                     position = api.getbotposition()
                     vehicles = api.getallvehicles()
-                    candidate = story_live.slava_car_candidate(tutorial_task, vehicles, position)
+                    candidate = (story_live.return_car_candidate(tutorial_task, vehicles, position, map_icons,
+                                                               assigned_slava_car["id"])
+                                 if return_car else story_live.slava_car_candidate(tutorial_task, vehicles, position))
                     if candidate is None:
-                        car_wait("car_wait_assignment", "нет однозначной машины в радиусе 40 м; всего в stream: " + str(len(vehicles)))
+                        reason = ("ожидается ранее арендованная машина у GPS-метки; " if return_car
+                                  else "нет однозначной машины в радиусе 40 м; ")
+                        car_wait("car_wait_assignment", reason + "всего в stream: " + str(len(vehicles)))
                         return True
                     vid, point = candidate
                     if api.getbottargetposition() is not None:
@@ -2504,6 +2515,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         sent = bool(api.setbotvehicle(vid, seat_id=0))
                         if not sent:
                             tutorial_walk_state = "car_entry_failed"
+                        else:
+                            assigned_slava_car["id"] = vid
                         tutorial_trace.append(f"Ласточка: посадка ID {vid}; " +
                                               ("запрос отправлен, ждём новое задание" if sent else "API отказал"))
                         record_test_event("car_entry", vehicle_id=vid, dispatched=sent)
@@ -2749,6 +2762,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
             slava_previous_point = return_wait_reason = None
             rental_answered = None
+            assigned_slava_car["id"] = None
             first_shop_drive.reset()
             first_shop_entry.reset()
             medkit_flow.reset()
@@ -3067,7 +3081,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_interaction_attempted, bool(npc_keys or tutorial_npc)
                 ) if tutorial else None,
                 "tutorial": ((tutorial_walk_state if tutorial_walk_attempted else
-                              "car_wait_assignment" if tutorial_test and story_live.slava_car_task(tutorial_task) else
+                              "car_wait_assignment" if tutorial_test and (story_live.slava_car_task(tutorial_task) or story_live.return_car_task(tutorial_task)) else
                               "engine_wait_driver" if tutorial_test and story_live.engine_command_task(tutorial_task) else
                               "shop_drive_wait" if tutorial_test and story_route.first_shop_task(tutorial_task) else
                               "shop_entry_wait" if tutorial_test and story_route.first_shop_entry_task(tutorial_task) else

@@ -107,6 +107,43 @@ def slava_car_candidate(task, vehicles, position):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def return_car_task(task):
+    return norm(task) in ("сесть в автомобиль", "сядьте в автомобиль")
+
+
+def return_car_candidate(task, vehicles, position, icons, assigned_id=None):
+    """Match the current quest GPS marker to the previously rented car.
+    Never select unrelated traffic when the marker or vehicle is ambiguous."""
+    import math
+    def valid(p):
+        return isinstance(p, (list, tuple)) and len(p) == 3 and all(
+            type(v) in (int, float) and math.isfinite(v) for v in p)
+    if (not return_car_task(task) or not valid(position)
+            or not isinstance(vehicles, dict) or not isinstance(icons, dict)):
+        return None
+    markers = {tuple(m["position"]) for m in icons.values()
+               if isinstance(m, dict) and m.get("type") == 85 and m.get("style") == 0
+               and valid(m.get("position")) and math.dist(position, m["position"]) <= 40
+               and abs(position[2] - m["position"][2]) <= 4}
+    if len(markers) != 1:
+        return None
+    marker = next(iter(markers))
+    candidates = []
+    for vid, car in vehicles.items():
+        if type(vid) is not int or not 0 < vid < 65535 or not isinstance(car, dict):
+            continue
+        p = tuple(car.get(k) for k in ("x", "y", "z"))
+        if (valid(p) and math.dist(p, marker) <= 8 and math.dist(p, position) <= 40
+                and abs(p[2] - marker[2]) <= 4):
+            candidates.append((vid, p))
+    if assigned_id is not None:
+        matches = [item for item in candidates if item[0] == assigned_id]
+        if len(matches) == 1:
+            return matches[0]
+        return None
+    return candidates[0] if len(candidates) == 1 else None
+
+
 VEHICLE_HINT_ID = 21
 
 

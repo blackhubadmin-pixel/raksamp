@@ -58,6 +58,22 @@ class FirstShopDriveTests(unittest.TestCase):
         route.line_close_sent = True
         self.assertFalse(route.needs_line_close(120.0))
 
+    def test_finish_line_uses_recorded_completion_value(self):
+        from unittest.mock import Mock
+        from story_route import finish_call_line
+        session = Mock()
+        session.send_json.return_value = True
+        self.assertTrue(finish_call_line(session))
+        session.send_json.assert_called_once_with(114, {"c": 2}, packet_name="interface_sync")
+        session.send_json.return_value = False
+        self.assertFalse(finish_call_line(session))
+
+    def test_parking_marker_does_not_target_door(self):
+        from story_route import FIRST_SHOP_ENTRANCE, first_shop_parking_marker
+        park = FIRST_SHOP_ROUTE[-1]
+        self.assertEqual(first_shop_parking_marker({0: {"position": park, "type": 85, "style": 0}}, park), park)
+        self.assertIsNone(first_shop_parking_marker({0: {"position": FIRST_SHOP_ENTRANCE, "type": 85, "style": 0}}, park))
+
     def test_close_is_not_confirmation(self):
         route = FirstShopDrive()
         route.call_answered = True

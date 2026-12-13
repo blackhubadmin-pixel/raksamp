@@ -47,6 +47,13 @@ def first_shop_task(task):
 # The call is visible at about 01:24 of 39074.mp4, near (2237,-2096,21).
 # Point 22 is the closest sampled route point; live call events take precedence.
 CALL_GATE_INDEX = 21
+# Original capture: the short interface response 9.065s after the call
+# matches c=2 by comparison with the known call-answer payload.
+CALL_LINE_FINISHED = {"c": 2}
+
+
+def finish_call_line(session):
+    return bool(session.send_json(114, dict(CALL_LINE_FINISHED), packet_name="interface_sync"))
 
 
 def slava_call_type(data):
@@ -78,6 +85,8 @@ class FirstShopDrive:
         self.call_ack_reported = False
         self.call_line_end = None
         self.line_close_sent = False
+        self.line_close_ack_reported = False
+        self.parking_target = None
         self.hud_hidden = False
 
     def observe_call(self, data):
@@ -175,6 +184,26 @@ FIRST_SHOP_FOOT_ROUTE = (
 def first_shop_entry_task(task):
     return normalize(task) in ("войти в магазин 24/7", "войти в магазин '24/7'",
                                "войдите в магазин 24/7", "войдите в магазин '24/7'")
+
+
+def first_shop_parking_marker(icons, position):
+    """Use a unique live marker close to the observed parking position,
+    excluding the recorded pedestrian entrance."""
+    if not valid_position(position) or not isinstance(icons, dict):
+        return None
+    if math.dist(position, FIRST_SHOP_ROUTE[-1]) > 15:
+        return None
+    candidates = set()
+    for marker in icons.values():
+        if not isinstance(marker, dict) or marker.get("type") != 85 or marker.get("style") != 0:
+            continue
+        point = marker.get("position")
+        if (valid_position(point) and math.dist(point, FIRST_SHOP_ROUTE[-1]) <= 12
+                and math.dist(point, FIRST_SHOP_ENTRANCE) > 4
+                and math.dist(position, point) <= 15
+                and abs(position[2] - point[2]) <= 4):
+            candidates.add(tuple(point))
+    return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 def first_shop_entry_marker(icons, position):

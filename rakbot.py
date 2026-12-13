@@ -2144,7 +2144,9 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             car_task = story_live.slava_car_task(tutorial_task)
             engine_task = story_live.engine_command_task(tutorial_task)
             if (story_route.first_shop_entry_task(tutorial_task) or
-                    (story_route.first_shop_task(tutorial_task) and (first_shop_drive.done or first_shop_entry.started))):
+                    (story_route.first_shop_task(tutorial_task) and first_shop_drive.done
+                     and story_route.first_shop_entry_marker(map_icons, api.getbotposition()) is not None)
+                    or (story_route.first_shop_task(tutorial_task) and first_shop_entry.started)):
                 tutorial_walk_attempted = True
                 def entry_state(state, reason):
                     nonlocal tutorial_walk_state
@@ -2228,10 +2230,22 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 try:
                     if first_shop_drive.needs_line_close(time.monotonic()):
                         first_shop_drive.line_close_sent = True
-                        queued = bool(api.close_npc_dialog())
-                        tutorial_trace.append("24/7: реплика закончилась; закрытие интерфейса NPC " +
-                                              ("отправлено" if queued else "не отправлено"))
-                        record_test_event("shop_call_line_close", queued=queued)
+                        transport_diagnostics.mark("shop_call_line_finish", "requested_at")
+                        queued = story_route.finish_call_line(bot.session)
+                        transport_diagnostics.mark("shop_call_line_finish", "queued", queued)
+                        tutorial_trace.append("24/7: завершение реплики (c=2) " +
+                                              ("поставлено в очередь" if queued else "не отправлено"))
+                        record_test_event("shop_call_line_close", queued=queued, action=2)
+                        if not queued:
+                            first_shop_drive.failed = "line_finish_not_queued"
+                            tutorial_walk_state = "shop_call_failed"
+                            return True
+                    if first_shop_drive.line_close_sent and not first_shop_drive.line_close_ack_reported:
+                        packet = transport_diagnostics.snapshot()["packets"].get("shop_call_line_finish", {})
+                        if packet.get("ack_at"):
+                            first_shop_drive.line_close_ack_reported = True
+                            tutorial_trace.append("24/7: доставка завершения реплики подтверждена")
+                            record_test_event("shop_call_line_finish_ack")
                     if first_shop_drive.waiting_call:
                         if api.getbottargetposition() is not None:
                             api.StopMoveToCoord(reason="slava_call")
@@ -2270,9 +2284,19 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         tutorial_trace.append("24/7: маршрут остановлен — " + first_shop_drive.failed)
                         record_test_event("shop_drive_failed", reason=first_shop_drive.failed)
                     elif first_shop_drive.done:
-                        if tutorial_walk_state != "shop_drive_arrived":
+                        position = api.getbotposition()
+                        parking = story_route.first_shop_parking_marker(map_icons, position)
+                        if (parking is not None and math.dist(position, parking) > 0.8
+                                and first_shop_drive.parking_target != parking
+                                and api.getbottargetposition() is None):
+                            first_shop_drive.parking_target = parking
+                            api.MoveToCoord(*parking, mode="vehicle", completion_distance=0.5, stop_on_dialog=True)
+                            tutorial_walk_state = "shop_drive_parking"
+                            tutorial_trace.append("24/7: подъезд к GPS-метке парковки " + str(parking))
+                            record_test_event("shop_drive_parking_marker", position=parking)
+                        elif api.getbottargetposition() is None and tutorial_walk_state != "shop_drive_arrived":
                             tutorial_walk_state = "shop_drive_arrived"
-                            tutorial_trace.append("24/7: достигнута последняя точка записи; ждём новое задание")
+                            tutorial_trace.append("24/7: парковка достигнута; ждём разрешение сервера на вход")
                             record_test_event("shop_drive_arrived")
                     elif point is not None:
                         api.MoveToCoord(*point, mode="vehicle", completion_distance=1.5, stop_on_dialog=True)
@@ -3168,6 +3192,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 PacketBuilder.rpc_build("picked_up_interact", 18): "interaction",
                 build_json_packet(InterfaceID.CINEMATIC, {"t": 1}): "cinematic_stop",
                 build_json_packet(KIOSK_HINT_INTERFACE, {"c": 1}): "kiosk_hint_close",
+                build_json_packet(InterfaceID.DIALOG_NPC, story_route.CALL_LINE_FINISHED): "shop_call_line_finish",
             }
             transport_diagnostics.attach(bot.session.protocol, tutorial_payloads)
         original_handle = bot.session.registration.handle

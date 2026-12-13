@@ -106,8 +106,8 @@ def slava_return_target(task, icons, labels, position, sync_state, frozen, previ
 
 
 def slava_interaction_ready(task, icons, labels, position):
-    """Conservative local readiness check, not a server interaction radius."""
-    if normalize(task) != "подойти к дяде славе":
+    """Require the named NPC and a corroborating marker for both visits."""
+    if normalize(task) not in SLAVA_TASKS:
         return False
     match = slava_marker(icons, labels)
     if match is None:

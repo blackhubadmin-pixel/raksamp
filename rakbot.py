@@ -1330,7 +1330,7 @@ def slava_dialog_allows_interaction(dialog):
 
 def slava_interaction_diagnostics(task, character, icons, labels, frozen, stage, attempted, npc_pending):
     """Report readiness from the latest snapshot without changing the action."""
-    if normalize(task) != "подойти к дяде славе" or not character:
+    if normalize(task) not in ("подойти к дяде славе", "вернуться к дяде славе") or not character:
         return None
     dialog = character.get("dialog") or {}
     dialog_id = dialog.get("dialog_id")
@@ -3021,6 +3021,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         if point == tutorial_last_point:
                             point = None
                         interact = (not respond and not npc_keys and not npc
+                                    and (tutorial_test or normalize(task) == "подойти к дяде славе")
                                     and tutorial_walk_state in ("waiting_checkpoint", "walk_started")
                                     and frozen is False
                                     and bot.api.getbotsyncstate() == "onfoot"

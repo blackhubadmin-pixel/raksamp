@@ -13,6 +13,20 @@ class EngineStartTests(unittest.TestCase):
         self.assertIsNotNone(action)
         self.assertEqual(action.value, 7)
 
+    def test_ordinary_engine_warning(self):
+        data = {'o': 1, 't': 7, 's': 12, 'b': 1,
+                'i': 'Двигатель автомобиля выключен', 'k': 'Продолжить'}
+        action = engine_notification('Заведите двигатель автомобиля', data, 'ordinary')
+        self.assertIsNotNone(action)
+        api = Mock()
+        api.is_connected.return_value = True
+        api.getbotsyncstate.return_value = 'vehicle'
+        self.assertTrue(execute_engine(api, action))
+        api.send_notification_response.assert_called_once_with(c=13, notification_type=7, notification_s=12, button=1)
+        self.assertIsNone(engine_notification(self.task, dict(data, b=None), 'ordinary'))
+        self.assertIsNone(engine_notification(self.task, dict(data, i='Выключить двигатель?'), 'ordinary'))
+        self.assertIsNone(engine_notification(self.task, dict(data, k='Нет'), 'ordinary'))
+
     def test_explicit_prompt(self):
         a = engine_notification(self.task, self.prompt)
         self.assertEqual((a.kind, a.value), ('engine_start', 7))

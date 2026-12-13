@@ -1449,7 +1449,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     live_food_action = None
     live_action_attempts = set()
     rental_answered = None
-    engine_prompt = {"data": None, "received_at": 0.0, "sent": False}
+    engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False}
     vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
     kiosk_hint_attempts = 0
@@ -1837,7 +1837,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 return_wait_reason = None
                 if tutorial_test:
                     if normalize(task) == "подойти к парковке автомобилей":
-                        engine_prompt.update(data=None, received_at=0.0, sent=False)
+                        engine_prompt.update(data=None, source=None, received_at=0.0, sent=False)
                         rental_answered = None
                         vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
                     live_food_action = None
@@ -1964,15 +1964,18 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                  cbt2_setup.INTERFACE_NEWS_HUB: "Новости"}
         with lock:
             cbt2_auto.on_receive_json(interface_id, data)
-            if tutorial_test and interface_id == InterfaceID.CALL_NOTIFICATION:
-                if data.get("o") == 1:
-                    if engine_prompt["data"] != data:
-                        engine_prompt.update(data=dict(data), received_at=time.monotonic(), sent=False)
-                    if story_live.engine_task(tutorial_task):
-                        record_test_event("engine_notification_seen", notification_type=data.get("t"),
-                                          matched=story_live.engine_notification(tutorial_task, data) is not None)
-                elif data.get("c") == 1 or data.get("o") == 0:
-                    engine_prompt.update(data=None, received_at=0.0, sent=False)
+            if tutorial_test and interface_id in (InterfaceID.CALL_NOTIFICATION, InterfaceID.NOTIFICATION):
+                source = "ordinary" if interface_id == InterfaceID.NOTIFICATION else "call"
+                if data.get("o") == 1 and story_live.engine_task(tutorial_task):
+                    matched = story_live.engine_notification(tutorial_task, data, source) is not None
+                    record_test_event("engine_notification_seen", interface_id=interface_id,
+                                      notification_type=data.get("t"), matched=matched)
+                    existing = story_live.engine_notification(tutorial_task, engine_prompt["data"], engine_prompt["source"])
+                    if matched or existing is None:
+                        if engine_prompt["data"] != data or engine_prompt["source"] != source:
+                            engine_prompt.update(data=dict(data), source=source, received_at=time.monotonic(), sent=False)
+                elif (data.get("c") == 1 or data.get("o") == 0) and engine_prompt["source"] == source:
+                    engine_prompt.update(data=None, source=None, received_at=0.0, sent=False)
             if tutorial_test and interface_id == InterfaceID.SHOP_FOOD:
                 live_food_action = story_live.food_action(tutorial_task, data)
                 if data.get('o') == 1 and live_food_action is None:
@@ -2110,7 +2113,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             car_task = story_live.slava_car_task(tutorial_task)
             if (story_live.engine_task(tutorial_task) and api.getbotsyncstate() == "vehicle"
                     and not tutorial_npc and not npc_keys and not vehicle_hint["open"]):
-                action = story_live.engine_notification(tutorial_task, engine_prompt["data"])
+                action = story_live.engine_notification(tutorial_task, engine_prompt["data"], engine_prompt["source"])
                 if action is not None and not engine_prompt["sent"] and time.monotonic() - engine_prompt["received_at"] <= 30:
                     engine_prompt["sent"] = True
                     tutorial_walk_attempted = True
@@ -2136,7 +2139,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     state, reason = "engine_wait_npc", "ожидается закрытие NPC"
                 elif engine_prompt["data"] is None:
                     state, reason = "engine_wait_prompt", "ожидается уведомление о запуске"
-                elif story_live.engine_notification(tutorial_task, engine_prompt["data"]) is None:
+                elif story_live.engine_notification(tutorial_task, engine_prompt["data"], engine_prompt["source"]) is None:
                     state, reason = "engine_wait_match", "получено уведомление другого или неподтверждённого формата"
                 elif engine_prompt["sent"]:
                     state, reason = "engine_start_requested", "подтверждение уже отправлено"
@@ -2460,7 +2463,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
             slava_previous_point = return_wait_reason = None
             rental_answered = None
-            engine_prompt.update(data=None, received_at=0.0, sent=False)
+            engine_prompt.update(data=None, source=None, received_at=0.0, sent=False)
             vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0
             kiosk_hint_next_at = 0.0

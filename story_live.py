@@ -143,25 +143,55 @@ def engine_task(task):
         'отправиться в магазин «24/7»'))
 
 
-def engine_notification(task, data):
-    """Match only an explicit engine-start prompt, with the live notification type."""
+@dataclass(frozen=True)
+class OrdinaryEngineAction:
+    kind: str
+    value: int
+    notification_s: int
+    button: int
+
+
+def engine_notification(task, data, source='call'):
+    """Recognize the two supported notification schemas using live field values."""
     if not engine_task(task) or not isinstance(data, dict) or data.get('o') != 1:
         return None
     kind = data.get('t')
     if type(kind) is not int or not 0 <= kind <= 255:
         return None
-    text = norm(str(data.get('h', '')) + ' ' + str(data.get('s', '')))
-    if re.search(r'заглуш|выключ|останов|не завод|не запуска|уже (?:заведен|запущен|работает)', text):
+    if source == 'ordinary':
+        text = norm(data.get('i'))
+        button_text = norm(data.get('k'))
+    elif source == 'call':
+        text = norm(str(data.get('h', '')) + ' ' + str(data.get('s', '')))
+        button_text = norm(data.get('b'))
+    else:
         return None
-    if not re.search(r'(?:завест|заведи|завод|запуст|запуск|включ)[а-я]*.{0,45}(?:двигател|мотор)|(?:двигател|мотор)[а-я]*.{0,45}(?:завест|заведи|запуст|включ)', text):
+    if re.search(r'заглушить|выключить|остановить|не завод|не запуска|уже (?:заведен|запущен|работает)', text):
         return None
-    if norm(data.get('b')) not in ('да', 'завести', 'запустить', 'включить', '→', '➜', '➤', '›', '»', '>', 'стрелка'):
+    start_prompt = re.search(r'(?:завест|заведи|завод|запуст|запуск|включ)[а-я]*.{0,45}(?:двигател|мотор)|(?:двигател|мотор)[а-я]*.{0,45}(?:завест|заведи|запуст|включ)', text)
+    # The video shows the warning "Двигатель автомобиля выключен".
+    off_warning = re.search(r'(?:двигател|мотор)[а-я]*.{0,35}(?:выключен|заглушен|не работает)', text)
+    affirmative = ('да', 'завести', 'запустить', 'включить', '→', '➜', '➤', '›', '»', '>', 'стрелка')
+    if not (start_prompt or off_warning):
         return None
-    return Action('engine_start', kind)
+    if button_text not in affirmative and not (off_warning and button_text == 'продолжить'):
+        return None
+    if source == 'call':
+        return Action('engine_start', kind)
+    notification_s, button = data.get('s'), data.get('b')
+    if not all(type(v) is int and 0 <= v <= 2147483647 for v in (notification_s, button)):
+        return None
+    return OrdinaryEngineAction('engine_start_ordinary', kind, notification_s, button)
 
 
 def execute_engine(api, action):
-    if action.kind != 'engine_start' or not api.is_connected() or api.getbotsyncstate() != 'vehicle':
+    if not api.is_connected() or api.getbotsyncstate() != 'vehicle':
         return False
-    api.send_call_notification_response(notification_type=action.value, button=1)
+    if action.kind == 'engine_start':
+        api.send_call_notification_response(notification_type=action.value, button=1)
+    elif action.kind == 'engine_start_ordinary':
+        api.send_notification_response(c=13, notification_type=action.value,
+                                       notification_s=action.notification_s, button=action.button)
+    else:
+        return False
     return True

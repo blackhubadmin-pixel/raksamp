@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 from story_styling import (StylingDrive, ROUTE, DESTINATION, is_task,
-                           free_tutorial_menu, PAINT, AFTER_PAINT_LINES)
+                           tutorial_paint_menu, PAINT, AFTER_PAINT_LINES)
 
 class StylingTests(unittest.TestCase):
     def test_exact_task(self):
@@ -46,6 +46,29 @@ class StylingTests(unittest.TestCase):
         self.assertTrue(d.garage_seen)
         self.assertEqual(d.tick(api,session,{},True,False,16)[0],"styling_inside")
 
+    def test_menu_open_before_interior_and_no_stale_purchase(self):
+        d = StylingDrive()
+        d.quest("Отправиться в Стайлинг-центр")
+        api, session = Mock(), Mock()
+        api.is_connected.return_value = True
+        api.getbotinterior.return_value = 0
+        session.send_json.return_value = True
+        menu = {"o":1,"s":712}
+        d.ui(28,menu,1,0,DESTINATION)
+        self.assertFalse(d.garage_seen)
+        d.arrival_seen = True
+        d.ui(28,menu,2,0,DESTINATION)
+        self.assertTrue(d.garage_seen)
+        d.tick(api,session,{},True,False,6)
+        session.send_json.assert_not_called()
+        d.ui(28,{"c":1},7,0,DESTINATION)
+        api.getbotinterior.return_value = 1
+        d.tick(api,session,{},True,False,8)
+        session.send_json.assert_not_called()
+        d.ui(28,menu,9,1,DESTINATION)
+        d.tick(api,session,{},True,False,12)
+        session.send_json.assert_called_once_with(28, PAINT, packet_name="interface_tutorial_paint")
+
     def test_paint_and_after_call(self):
         d = StylingDrive()
         d.quest("Отправиться в Стайлинг-центр")
@@ -55,14 +78,16 @@ class StylingTests(unittest.TestCase):
         api.getbotinterior.return_value = 1
         session.send_json.return_value = True
         menu = {"o":1,"w":0,"m":200,"n":"Chevrolet Niva","s":485,"j":0}
-        self.assertTrue(free_tutorial_menu(menu))
-        self.assertFalse(free_tutorial_menu(dict(menu,w=1)))
-        self.assertFalse(free_tutorial_menu(dict(menu,price=50)))
-        self.assertFalse(free_tutorial_menu(dict(menu,n="Other")))
-        d.ui(28,dict(menu,w=1),0,1,(1000,1502,1497))
+        self.assertTrue(tutorial_paint_menu(menu))
+        self.assertTrue(tutorial_paint_menu(dict(menu,s=712,n="Нива",extra=1)))
+        self.assertTrue(tutorial_paint_menu({"o":1}))
+        self.assertFalse(tutorial_paint_menu(dict(menu,price=50)))
+        self.assertFalse(tutorial_paint_menu({"o":1,"cost":"unknown"}))
+        self.assertFalse(tutorial_paint_menu({"c":1}))
+        d.ui(28,dict(menu,price=50),0,1,(1000,1502,1497))
         d.tick(api,session,{},True,False,10)
         session.send_json.assert_not_called()
-        d.ui(28,menu,11,1,(1000,1502,1497))
+        d.ui(28,dict(menu,s=712,n="Нива",extra=1),11,1,(1000,1502,1497))
         d.tick(api,session,{},True,False,14)
         session.send_json.assert_called_once_with(28, PAINT, packet_name="interface_tutorial_paint")
         d.tick(api,session,{},True,False,15)

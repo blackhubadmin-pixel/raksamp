@@ -54,13 +54,20 @@ AFTER_PAINT_LINES = (
     "дядя слава: срочно езжай на заправку, а то встанешь посередине дороги!",
 )
 
-def free_tutorial_menu(data):
-    return (isinstance(data, dict)
-            and set(data) == {"o", "w", "m", "n", "s", "j"}
-            and data.get("o") == 1 and data.get("w") == 0
-            and data.get("j") == 0 and data.get("s") == 485
-            and norm(data.get("n")) == "chevrolet niva"
-            and type(data.get("m")) is int and data["m"] >= 0)
+def tutorial_paint_menu(data):
+    """Recognize the normal palette opening, not a special free-paint menu.
+
+    The caller must already be in the styling quest and have a confirmed
+    arrival. Vehicle metadata and balance may vary. A positive or unknown
+    explicit price is not authorized by this tutorial flow.
+    """
+    if not isinstance(data, dict) or data.get("o") != 1 or data.get("c") == 1:
+        return False
+    for key in ("price", "cost"):
+        if key in data and (type(data[key]) not in (int, float, str)
+                            or str(data[key]).strip() not in ("0", "0.0")):
+            return False
+    return True
 
 
 def is_task(task):
@@ -87,6 +94,8 @@ class StylingDrive:
         self.arrival_seen = False
         self.garage_seen = False
         self.paint_due = None
+        self.paint_menu_keys = ()
+        self.paint_menu_blocked = False
         self.paint_sent = False
         self.paint_closed = False
         self.exit_seen = False
@@ -108,16 +117,24 @@ class StylingDrive:
         if not self.active or not isinstance(data, dict):
             return
         if iid == 28 and data.get("o") == 1:
-            if interior == 1 and self.arrival_seen and not self.paint_sent:
+            # Arrival and this exact interface identify the tutorial garage.
+            # Cache the opening even if SET_INTERIOR has not arrived yet.
+            # The actual purchase still waits for interior 1.
+            if self.arrival_seen and interior in (0, 1) and not self.paint_sent:
                 self.garage_seen = True
-                if free_tutorial_menu(data):
-                    if self.paint_due is None:
-                        self.paint_due = now + 2.6
-                else:
+                self.paint_menu_keys = tuple(sorted(str(key) for key in data))
+                self.paint_menu_blocked = not tutorial_paint_menu(data)
+                if self.paint_menu_blocked:
                     self.paint_due = None
+                elif self.paint_due is None:
+                    self.paint_due = now + 2.6
             return
-        if iid == 28 and data.get("c") == 1 and self.paint_sent:
-            self.paint_closed = True
+        if iid == 28 and data.get("c") == 1:
+            if self.paint_sent:
+                self.paint_closed = True
+            else:
+                self.paint_due = None
+                self.garage_seen = False
             return
         if iid == 65 and self.paint_sent and self.paint_closed and not self.after_call_answered:
             kind = slava_call_type(data)
@@ -240,15 +257,17 @@ class StylingDrive:
                 return "styling_after_call", "звонок завершён; ждём задание «Ехать на заправку»"
             return "styling_after_call", "ожидается звонок или очередная реплика Славы"
         if self.garage_seen:
+            if self.paint_menu_blocked:
+                return "styling_inside", "покупка остановлена: меню содержит ненулевую или неизвестную явную цену"
             if self.paint_due is None:
-                return "styling_inside", "ожидается подтверждённое сюжетное меню бесплатной покраски"
+                return "styling_inside", "ожидается открытие палитры"
             if api.getbotinterior() != 1 or now < self.paint_due:
-                return "styling_inside", "ожидается загрузка меню покраски"
+                return "styling_inside", "обычное меню цветов открыто; ожидается загрузка гаража"
             self.paint_sent = True
             if not session.send_json(28, dict(PAINT), packet_name="interface_tutorial_paint"):
                 self.error = "запрос покраски не отправлен"
                 return "styling_failed", self.error
-            return "styling_paint", "выбран чёрный цвет по записи (0 ₽); покупка отправлена"
+            return "styling_paint", "выбран чёрный цвет; подтверждение покупки по записи отправлено"
         if api.getbotinterior() != 0:
             return "styling_inside", "сервер сменил интерьер; ожидается меню стайлинга"
         if self.arrival_seen:

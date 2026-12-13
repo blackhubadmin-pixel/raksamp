@@ -1599,7 +1599,7 @@ async def run_slava_test(shared, chat, ip, port, nick):
                     result = "process_exited"
                     break
                 stage = details.get("tutorial")
-                if stage in ("kiosk_hint_close_failed", "walk_failed", "interaction_failed", "kiosk_pickup_failed"):
+                if stage in ("kiosk_hint_close_failed", "kiosk_hint_reopened", "walk_failed", "interaction_failed", "kiosk_pickup_failed"):
                     result = stage
                     break
                 character = details.get("character") or {}
@@ -3544,7 +3544,9 @@ def tutorial_summary(details, enabled):
         "kiosk_hint_open": "⏳ Получен интерфейс 87; обучающая подсказка (предположение)",
         "kiosk_hint_close_requested": "⏳ Запрошено закрытие подсказки 87; ждём меню",
         "kiosk_hint_closed": "⏳ Сервер подтвердил закрытие интерфейса 87; ждём меню",
-        "kiosk_hint_close_failed": "⚠️ Запрос закрытия интерфейса 87 не отправлен",
+        "kiosk_hint_close_failed": "⚠️ Не подтверждена доставка закрытия подсказки 87",
+        "kiosk_reopen_requested": "⏳ Повторное взаимодействие с киоском; ждём меню еды",
+        "kiosk_hint_reopened": "⚠️ Сервер повторно открыл подсказку 87",
         "kiosk_menu_open": "🍔 Получено меню еды; требуется выбор",
         "walk_failed": "⚠️ Ошибка запуска движения",
         "manual_stage": "✋ Требуется ручное действие",

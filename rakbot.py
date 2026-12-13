@@ -30,6 +30,7 @@ from story_reference import reference_matches
 import story_live
 import story_dialogs
 import story_route
+import story_medkit
 from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
                       normalize, npc_answer, parking_interaction_ready, parking_map_target, slava_interaction_ready,
                       slava_map_target, slava_marker, slava_return_target, walk_target)
@@ -1452,6 +1453,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     rental_answered = None
     first_shop_drive = story_route.FirstShopDrive()
     first_shop_entry = story_route.FirstShopEntry()
+    medkit_flow = story_medkit.FirstShop()
     engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False, "command_sent": False}
     vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
@@ -1852,6 +1854,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         set_screen("Задание", text)
         with lock:
             task = clean(text)
+            if tutorial_test:
+                medkit_flow.quest(task)
             if tutorial and normalize(task) != normalize(tutorial_task):
                 tutorial_trace.append("Задание: " + task)
                 kiosk_textdraw_ids.clear()
@@ -1998,6 +2002,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                  cbt2_setup.INTERFACE_NEWS_HUB: "Новости"}
         with lock:
             cbt2_auto.on_receive_json(interface_id, data)
+            if tutorial_test and medkit_flow.active:
+                medkit_flow.ui(interface_id, data, time.monotonic(), api.getbotinterior())
             if (tutorial_test and interface_id == InterfaceID.QUEST_TASK
                     and data.get("o") == 1 and story_route.first_shop_task(data.get("mq"))
                     and first_shop_drive.line_close_sent):
@@ -2138,6 +2144,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     if tutorial_test and (story_route.first_shop_task(tutorial_task) or story_route.first_shop_entry_task(tutorial_task)):
                         first_shop_drive.hud_hidden = True
                         tutorial_trace.append("24/7: HUD закрыт; сохраняем маршрут до указания Славы")
+                    elif tutorial_test and medkit_flow.active:
+                        tutorial_trace.append("24/7: HUD закрыт; сохраняем этап аптечки/выхода")
                     elif not (tutorial_test and story_live.preserve_kiosk_task(
                             tutorial_task, tutorial_walk_state)):
                         tutorial_task = None
@@ -2165,6 +2173,20 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         with lock:
             if tutorial_walk_state == "manual_stage" or not api.is_connected():
                 return False
+            if medkit_flow.active:
+                tutorial_walk_attempted = True
+                try:
+                    state, detail = medkit_flow.tick(api, bot.session, map_icons, frozen, time.monotonic())
+                    if tutorial_walk_state != state or getattr(medkit_flow, "last_detail", None) != detail:
+                        tutorial_walk_state = state
+                        medkit_flow.last_detail = detail
+                        tutorial_trace.append("24/7: " + detail)
+                        record_test_event("shop_medkit_stage", state=state, detail=detail)
+                except Exception as exc:
+                    medkit_flow.error = type(exc).__name__
+                    tutorial_walk_state = "shop_med_failed"
+                    tutorial_trace.append("24/7: ошибка этапа аптечки: " + type(exc).__name__)
+                return True
             car_task = story_live.slava_car_task(tutorial_task)
             engine_task = story_live.engine_command_task(tutorial_task)
             if (story_route.first_shop_task(tutorial_task) and first_shop_drive.line_close_sent
@@ -2729,6 +2751,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             rental_answered = None
             first_shop_drive.reset()
             first_shop_entry.reset()
+            medkit_flow.reset()
             engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
             vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0

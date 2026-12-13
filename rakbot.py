@@ -27,6 +27,7 @@ import cbt2_transfer
 from chatmatch import parse_chat_line, is_repeatable, is_allowed_autotext
 from transport_diagnostics import TutorialTransportDiagnostics
 from story_reference import reference_matches
+import story_live
 from tutorial import (WALK_TASKS, normalize, npc_answer, walk_target,
                       slava_map_target, slava_interaction_ready, kiosk_marker)
 
@@ -1441,6 +1442,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     tutorial_last_point = None
     tutorial_npc = None
     tutorial_npc_answered = None
+    live_food_action = None
+    live_action_attempts = set()
     tutorial_trace = deque(maxlen=80) if tutorial else ()
     kiosk_hint_attempts = 0
     kiosk_hint_next_at = 0.0
@@ -1811,7 +1814,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     @emitter.on("onQuestTask", sync=True)
     def on_quest(api, text):
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_task
-        nonlocal tutorial_walk_attempted, tutorial_walk_state
+        nonlocal tutorial_walk_attempted, tutorial_walk_state, live_food_action
+        nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered
         set_screen("Задание", text)
         with lock:
             task = clean(text)
@@ -1820,6 +1824,12 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 kiosk_textdraw_ids.clear()
                 tutorial_walk_attempted = False
                 tutorial_walk_state = "waiting_checkpoint"
+                if tutorial_test:
+                    live_food_action = None
+                    live_action_attempts.clear()
+                    tutorial_interaction_attempted = False
+                    tutorial_last_point = None
+                    tutorial_npc_answered = None
             tutorial_task = task
             tutorial_quest_active = " ".join(str(text).casefold().split()) == "подойти к дяде славе"
             if tutorial_quest_active:
@@ -1912,7 +1922,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     @emitter.on("onReceiveJSON", sync=True)
     def on_ui(api, interface_id, data):
         nonlocal tutorial_quest_active, tutorial_task, tutorial_npc
-        nonlocal tutorial_walk_attempted, tutorial_walk_state, kiosk_hint_next_at
+        nonlocal tutorial_walk_attempted, tutorial_walk_state, kiosk_hint_next_at, live_food_action
         if interface_id == InterfaceID.AUTH or not isinstance(data, dict):
             return
         if interface_id == cbt2_setup.INTERFACE_CHAT and repeat_target:
@@ -1939,6 +1949,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                  cbt2_setup.INTERFACE_NEWS_HUB: "Новости"}
         with lock:
             cbt2_auto.on_receive_json(interface_id, data)
+            if tutorial_test and interface_id == InterfaceID.SHOP_FOOD:
+                live_food_action = story_live.food_action(tutorial_task, data)
+                if data.get('o') == 1 and live_food_action is None:
+                    tutorial_trace.append('Киоск: ID чая за 30 не подтверждён данными меню')
             if money_transfer is not None:
                 money_transfer.on_interface(interface_id, data)
             if tutorial_test and tutorial_seen:
@@ -2030,6 +2044,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 if interface_id == InterfaceID.QUEST_TASK:
                     tutorial_quest_active = False
                     tutorial_task = None
+                    live_food_action = None
+                    live_action_attempts.clear()
                 if interface_id == InterfaceID.NPC_DIALOG:
                     npc_keys.clear()
                     tutorial_npc = None
@@ -2042,6 +2058,31 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 values = strings(data)
                 if values:
                     unknown_ui.append(f"Интерфейс {interface_id}: " + " | ".join(values)[:1800])
+
+    def run_story_live(api, auth_state):
+        if not tutorial_test or auth_state not in ("authenticated", "submitted") or is_stopping():
+            return False
+        with lock:
+            if tutorial_walk_state == "manual_stage" or tutorial_npc or npc_keys or not api.is_connected():
+                return False
+            action = live_food_action
+            if action is not None and (normalize(tutorial_task) != "перекусить в уличном киоске" or
+                                       tutorial_walk_state != "kiosk_menu_open"):
+                action = None
+            if action is None:
+                action = story_live.vehicle_dialog_action(tutorial_task, api.GetDialog())
+            if action is None or action.kind in live_action_attempts:
+                return False
+            live_action_attempts.add(action.kind)
+            try:
+                sent = story_live.execute(api, action)
+                tutorial_trace.append("Тест сюжета: " + action.kind +
+                                      (" — вызов API выполнен; ждём смену задания" if sent else " — API отказал"))
+                record_test_event("story_action_dispatch", action=action.kind, dispatched=sent)
+            except Exception as exc:
+                tutorial_trace.append("Тест сюжета: ошибка " + type(exc).__name__)
+                record_test_event("story_action_error", action=action.kind, error=type(exc).__name__)
+            return True
 
     def note(message):
         events.append(message)
@@ -2891,6 +2932,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             tutorial_walk_state = "manual_stage"
                             if tutorial_npc is not None:
                                 tutorial_npc_answered = (tutorial_npc[0], tutorial_npc[1])
+                elif tutorial_test and run_story_live(bot.api, auth_state):
+                    pass  # The test action was dispatched; do not send a second action in this tick.
                 elif tutorial and auth_state in ("authenticated", "submitted"):
                     with lock:
                         npc = tutorial_npc

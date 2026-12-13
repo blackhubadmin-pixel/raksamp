@@ -1,0 +1,62 @@
+"""Conservative live actions for the existing authorized tutorial test mode."""
+from dataclasses import dataclass
+import re
+
+
+def norm(value):
+    return ' '.join(re.sub(r'\{[0-9a-fA-F]{6,8}\}', '', str(value or '')).casefold().replace('ё', 'е').split())
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: str
+    value: int
+
+
+def food_action(task, data):
+    if norm(task) != 'перекусить в уличном киоске' or not isinstance(data, dict) or data.get('o') != 1:
+        return None
+    # Accept only explicitly labelled menu entries, never a guessed item ID.
+    candidates = set()
+    for key in ('items', 'products'):
+        entries = data.get(key)
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            item_id = item.get('id')
+            if (norm(item.get('name')) == 'чай' and type(item_id) is int and item_id >= 0
+                    and type(item.get('price')) is int and item['price'] == 30):
+                candidates.add(item_id)
+    return Action('food', next(iter(candidates))) if len(candidates) == 1 else None
+
+
+def vehicle_dialog_action(task, dialog):
+    if norm(task) != 'подойти к парковке автомобилей' or not isinstance(dialog, dict):
+        return None
+    if (dialog.get('dialog_id') in (None, -1, 65535) or dialog.get('dialog_style') not in (2, 4, 5)
+            or norm(dialog.get('dialog_title')) != 'вызов транспорта'
+            or norm(dialog.get('dialog_button1')) != 'выбрать'):
+        return None
+    rows = str(dialog.get('dialog_info') or '').replace('\r\n', '\n').splitlines()
+    if dialog['dialog_style'] == 5:
+        rows = rows[1:]
+    matches = []
+    for i, row in enumerate(rows):
+        fields = [norm(x).strip('«»\"') for x in row.split('\t')]
+        if 'ласточка дяди славы' in fields and 'бесплатно' in fields:
+            matches.append(i)
+    return Action('transport', matches[0]) if len(matches) == 1 else None
+
+
+def execute(api, action):
+    """Return dispatch status, never claim that the quest completed."""
+    if not api.is_connected():
+        return False
+    if action.kind == 'food':
+        api.setbotfood(action.value)
+        return True
+    if action.kind == 'transport':
+        return bool(api.SendDialogResponse(r=1, l=action.value))
+    return False

@@ -3,6 +3,16 @@ from dataclasses import dataclass
 import re
 
 
+TUTORIAL_CONTROL_INTERVAL = 0.25
+
+
+def tutorial_control_delay(base_delay, *, test_mode, authenticated, active):
+    """Cap controller idle time only; leave physics, network pacing and UI timers alone."""
+    if test_mode and authenticated and active:
+        return min(base_delay, TUTORIAL_CONTROL_INTERVAL)
+    return base_delay
+
+
 def norm(value):
     return ' '.join(re.sub(r'\{[0-9a-fA-F]{6,8}\}', '', str(value or '')).casefold().replace('ё', 'е').split())
 

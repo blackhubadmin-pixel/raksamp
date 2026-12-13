@@ -1,9 +1,17 @@
 import unittest
 from unittest.mock import Mock
-from story_live import Action, food_action, vehicle_dialog_action, execute, preserve_kiosk_task, close_kiosk_hint
+from story_live import (Action, food_action, vehicle_dialog_action, execute,
+                        preserve_kiosk_task, close_kiosk_hint, tutorial_control_delay)
 
 
 class StoryLiveTests(unittest.TestCase):
+    def test_fast_tutorial_controller_only(self):
+        opts = dict(test_mode=True, authenticated=True, active=True)
+        self.assertEqual(tutorial_control_delay(1.0, **opts), 0.25)
+        self.assertEqual(tutorial_control_delay(0.15, **opts), 0.15)
+        for flag in opts:
+            self.assertEqual(tutorial_control_delay(1.0, **dict(opts, **{flag: False})), 1.0)
+
     def test_food(self):
         self.assertEqual(food_action('Перекусить в уличном киоске', {'o': 1, 'items': [{'name': 'Чай', 'id': 42, 'price': 30}]}), Action('food', 42))
 

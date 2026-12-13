@@ -3231,6 +3231,12 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         )
         if not should_write_disk:
             return
+        # The faster tutorial controller must not serialize the full diagnostic
+        # history four times a second. Keep the prior ~1s snapshot cadence,
+        # but never suppress state changes, manual actions or final reports.
+        if (tutorial_test and in_world and now - last_snapshot_at < 1.0
+                and not (changed or cbt2_changed or was_control_dirty or force_disk)):
+            return
         last_cbt2_sig = cbt2_sig
         last_snapshot_at = now
         details = build_status_snapshot(state)
@@ -3786,6 +3792,17 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     or ((mode == "auto" or cbt2_auto.is_cbt_server) and not tutorial and tutorial_quest_active and not tutorial_confirmation_sent)
                 )
                 else (2.0 if settled_loop else 1.0)
+            )
+            # Poll the authorized tutorial state machine more promptly after
+            # arrival or UI updates. Do not change sync FPS or action deadlines.
+            loop_delay = story_live.tutorial_control_delay(
+                loop_delay,
+                test_mode=tutorial_test,
+                authenticated=(bot.session.connected
+                               and current_state_value in ("authenticated", "submitted")
+                               and not bot.session.is_handshake_recovery_pending()),
+                active=(tutorial_walk_state != "manual_stage"
+                        and bool(tutorial_task or medkit_flow.active or styling_drive.active)),
             )
             if next_chat_wait is not None:
                 loop_delay = min(loop_delay, next_chat_wait)

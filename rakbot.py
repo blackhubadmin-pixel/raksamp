@@ -2529,6 +2529,29 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     if candidate is None:
                         reason = ("ожидается ранее арендованная машина у GPS-метки; " if return_car
                                   else "нет однозначной машины в радиусе 40 м; ")
+                        if return_car and tutorial_walk_state != "car_wait_assignment":
+                            # Diagnostic only: do not relax identity or distance checks.
+                            def valid_diag_point(p):
+                                return isinstance(p, (tuple, list)) and len(p) == 3 and all(
+                                    type(v) in (int, float) and math.isfinite(v) for v in p)
+                            def diag_dist(a, b):
+                                return round(math.dist(a, b), 1) if valid_diag_point(a) and valid_diag_point(b) else None
+                            markers = [m["position"] for m in map_icons.values()
+                                       if isinstance(m, dict) and m.get("type") == 85
+                                       and m.get("style") == 0 and valid_diag_point(m.get("position"))]
+                            cars = []
+                            for cid, car in list(vehicles.items())[:5]:
+                                p = tuple(car.get(k) for k in ("x", "y", "z")) if isinstance(car, dict) else None
+                                cars.append({"id": cid, "position": p,
+                                             "bot_m": diag_dist(position, p),
+                                             "gps_m": [diag_dist(p, m) for m in markers[:5]],
+                                             "gps_dz": [round(abs(p[2] - m[2]), 1) for m in markers[:5]]
+                                                       if valid_diag_point(p) else [],
+                                             "id_match": assigned_slava_car["id"] in (None, cid)})
+                            tutorial_trace.append(
+                                f"Ласточка: диагностика ID аренды={assigned_slava_car['id']}; бот={position}; "
+                                f"GPS={markers[:5]}; до GPS={[diag_dist(position, m) for m in markers[:5]]}; "
+                                f"авто={cars}")
                         car_wait("car_wait_assignment", reason + "всего в stream: " + str(len(vehicles)))
                         return True
                     vid, point = candidate

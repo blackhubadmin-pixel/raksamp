@@ -2077,22 +2077,38 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         if not tutorial_test or auth_state not in ("authenticated", "submitted") or is_stopping():
             return False
         with lock:
-            if tutorial_walk_state == "manual_stage" or tutorial_npc or npc_keys or not api.is_connected():
+            if tutorial_walk_state == "manual_stage" or not api.is_connected():
                 return False
             if story_live.slava_car_task(tutorial_task):
+                def car_wait(state, reason):
+                    nonlocal tutorial_walk_attempted, tutorial_walk_state
+                    tutorial_walk_attempted = True
+                    if tutorial_walk_state != state:
+                        tutorial_walk_state = state
+                        tutorial_trace.append("Ласточка: " + reason)
+                        record_test_event("car_wait", state=state, reason=reason)
+                if tutorial_walk_state not in ("car_entry_requested", "car_entry_failed", "car_walk_failed") and (tutorial_npc or npc_keys):
+                    car_wait("car_wait_npc", "ожидается закрытие диалога NPC")
+                    return True
                 if tutorial_walk_state in ("car_entry_requested", "car_entry_failed", "car_walk_failed"):
                     return True
-                if api.getbotsyncstate() != "onfoot" or frozen is True or not slava_dialog_allows_interaction(api.GetDialog()):
+                if api.getbotsyncstate() != "onfoot":
+                    car_wait("car_wait_sync", "состояние синхронизации: " + str(api.getbotsyncstate()))
+                    return True
+                if frozen is True:
+                    car_wait("car_wait_unfreeze", "персонаж заморожен сервером")
+                    return True
+                dialog = api.GetDialog()
+                if not slava_dialog_allows_interaction(dialog):
+                    car_wait("car_wait_dialog", "предыдущий диалог ещё открыт; ID " + str(dialog.get("dialog_id") if isinstance(dialog, dict) else None))
                     return True
                 tutorial_walk_attempted = True
                 try:
                     position = api.getbotposition()
-                    candidate = story_live.slava_car_candidate(tutorial_task, api.getallvehicles(), position)
+                    vehicles = api.getallvehicles()
+                    candidate = story_live.slava_car_candidate(tutorial_task, vehicles, position)
                     if candidate is None:
-                        if tutorial_walk_state != "car_wait_assignment":
-                            tutorial_walk_state = "car_wait_assignment"
-                            tutorial_trace.append("Ласточка: ждём единственную машину в радиусе 40 м")
-                            record_test_event("car_assignment_wait")
+                        car_wait("car_wait_assignment", "нет однозначной машины в радиусе 40 м; всего в stream: " + str(len(vehicles)))
                         return True
                     vid, point = candidate
                     if api.getbottargetposition() is not None:
@@ -2117,6 +2133,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_trace.append("Ласточка: ошибка " + type(exc).__name__)
                     record_test_event("car_error", error=type(exc).__name__)
                 return True
+            if tutorial_npc or npc_keys:
+                return False
             action = live_food_action
             if action is not None and (normalize(tutorial_task) != "перекусить в уличном киоске" or
                                        tutorial_walk_state != "kiosk_menu_open"):

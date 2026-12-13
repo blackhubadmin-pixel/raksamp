@@ -8,6 +8,8 @@ def normalize(text):
 
 
 SLAVA_TASKS = {"подойти к дяде славе", "вернуться к дяде славе"}
+KIOSK_HINT_INTERFACE = 87
+KIOSK_FOOD_HINT_ID = 23
 WALK_TASKS = SLAVA_TASKS | {
     "перекусить в уличном киоске",
     "подойти к парковке автомобилей",
@@ -120,8 +122,8 @@ def kiosk_marker(task, icons, pickups):
     return matches[0] if len(matches) == 1 else None
 
 
-def kiosk_reopen_marker(task, confirmed, pickups):
-    """Reuse the marker from this quest only while the same pickup is live."""
+def kiosk_reopen_marker(task, confirmed, pickups, *, native_interaction=False):
+    """Reuse a confirmed kiosk location for a retry of the native action."""
     if normalize(task) != "перекусить в уличном киоске":
         return None
     if not isinstance(confirmed, (list, tuple)) or len(confirmed) != 3:
@@ -131,12 +133,17 @@ def kiosk_reopen_marker(task, confirmed, pickups):
         return None
     if not isinstance(pickups, dict):
         return None
-    pickup = pickups.get(pickup_id)
-    if not isinstance(pickup, dict):
-        return None
-    if pickup.get("model_id") != 19132 or pickup.get("spawn_type") != 23:
-        return None
-    location = tuple(pickup.get(axis) for axis in ("x", "y", "z"))
+    if pickup_id not in pickups and native_interaction:
+        # The server can remove the kiosk pickup when it opens the food hint.
+        # The native interaction sends a fixed action ID, independent of the pickup ID.
+        location = old_location
+    else:
+        pickup = pickups.get(pickup_id)
+        if not isinstance(pickup, dict):
+            return None
+        if pickup.get("model_id") != 19132 or pickup.get("spawn_type") != 23:
+            return None
+        location = tuple(pickup.get(axis) for axis in ("x", "y", "z"))
     for point in (marker, old_location, location):
         if not isinstance(point, (list, tuple)) or len(point) != 3:
             return None
@@ -144,4 +151,15 @@ def kiosk_reopen_marker(task, confirmed, pickups):
             return None
     if math.dist(marker, location) > 0.05 or math.dist(old_location, location) > 0.05:
         return None
-    return pickup_id, tuple(marker), location
+    return pickup_id, tuple(marker), tuple(location)
+
+
+def kiosk_hint_update(data):
+    """Recognize the Food modal in client-jsons.zip's modals.json."""
+    hint_id = data.get("id")
+    is_food_hint = type(hint_id) is int and hint_id == KIOSK_FOOD_HINT_ID
+    if data.get("o") == 1:
+        return "open" if is_food_hint else None
+    if data.get("c") == 1 and ("id" not in data or is_food_hint):
+        return "close"
+    return None

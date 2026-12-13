@@ -29,8 +29,9 @@ from transport_diagnostics import TutorialTransportDiagnostics
 from story_reference import reference_matches
 import story_live
 import story_dialogs
-from tutorial import (WALK_TASKS, normalize, npc_answer, walk_target,
-                      slava_map_target, slava_interaction_ready, kiosk_marker, kiosk_reopen_marker)
+from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
+                      kiosk_reopen_marker, normalize, npc_answer, slava_interaction_ready,
+                      slava_map_target, walk_target)
 
 os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
@@ -1450,6 +1451,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     kiosk_hint_next_at = 0.0
     kiosk_reopen_attempted = False
     kiosk_confirmed_marker = None
+    kiosk_native_interaction = False
     transport_diagnostics = TutorialTransportDiagnostics() if tutorial else None
     npc_keys = set()
     frozen = None
@@ -1820,6 +1822,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_walk_attempted, tutorial_walk_state, live_food_action
         nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered
         nonlocal kiosk_confirmed_marker, kiosk_reopen_attempted, kiosk_hint_attempts, kiosk_hint_next_at
+        nonlocal kiosk_native_interaction
         set_screen("Задание", text)
         with lock:
             task = clean(text)
@@ -1827,6 +1830,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 tutorial_trace.append("Задание: " + task)
                 kiosk_textdraw_ids.clear()
                 kiosk_confirmed_marker = None
+                kiosk_native_interaction = False
                 kiosk_reopen_attempted = False
                 kiosk_hint_attempts = 0
                 kiosk_hint_next_at = 0.0
@@ -1968,21 +1972,22 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                          if type(data.get(key)) in (int, bool) and data[key] in range(256)
                          and str(data[key]) != account["password"]}
                 # Interface 87 was observed opening at the kiosk. Record only its bounded numeric ID.
-                if (interface_id == 87 and type(data.get("id")) is int
+                if (interface_id == KIOSK_HINT_INTERFACE and type(data.get("id")) is int
                         and 0 <= data["id"] <= 2147483647
                         and str(data["id"]) != account["password"]):
                     flags["id"] = data["id"]
                 record_test_event("interface_received", interface_id=interface_id, flags=flags)
             if (tutorial_test and normalize(tutorial_task) == "перекусить в уличном киоске"
-                    and interface_id == 87):
-                if data.get("o") == 1 and tutorial_walk_state == "kiosk_pickup_requested":
+                    and interface_id == KIOSK_HINT_INTERFACE):
+                hint_update = kiosk_hint_update(data)
+                if hint_update == "open" and tutorial_walk_state == "kiosk_pickup_requested":
                     tutorial_walk_state = "kiosk_hint_open"
                     kiosk_hint_next_at = time.monotonic() + 1.0
-                    tutorial_trace.append("Киоск: открыт интерфейс 87 (предположительно обучающая подсказка)")
-                elif data.get("o") == 1 and tutorial_walk_state == "kiosk_reopen_requested":
+                    tutorial_trace.append("Киоск: открыта подсказка о еде (интерфейс 87, ID 23)")
+                elif hint_update == "open" and tutorial_walk_state == "kiosk_reopen_requested":
                     tutorial_walk_state = "kiosk_hint_reopened"
-                    tutorial_trace.append("Киоск: после повторного взаимодействия сервер снова открыл подсказку; тест остановлен без повторного цикла")
-                elif data.get("c") == 1 and data.get("o") != 1 and tutorial_walk_state in (
+                    tutorial_trace.append("Киоск: сервер повторно открыл подсказку о еде; ждём меню")
+                elif hint_update == "close" and tutorial_walk_state in (
                         "kiosk_hint_open", "kiosk_hint_close_requested"):
                     tutorial_walk_state = "kiosk_hint_closed"
                     tutorial_trace.append("Киоск: сервер сообщил о закрытии интерфейса 87")
@@ -2040,7 +2045,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 summary = {"keys": keys, "flags": flags}
                 # Interface 87 appeared at the kiosk immediately after interaction.
                 # Preserve only its numeric hint identifier, not arbitrary payload values.
-                if interface_id == 87 and normalize(tutorial_task) == "перекусить в уличном киоске":
+                if interface_id == KIOSK_HINT_INTERFACE and normalize(tutorial_task) == "перекусить в уличном киоске":
                     hint_id = data.get("id")
                     if type(hint_id) is int and 0 <= hint_id <= 0xFFFFFFFF and str(hint_id) != account["password"]:
                         summary["id"] = hint_id
@@ -2276,6 +2281,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_interaction_attempted
         nonlocal tutorial_last_point, tutorial_npc, tutorial_npc_answered
         nonlocal kiosk_confirmed_marker, kiosk_reopen_attempted, kiosk_hint_attempts, kiosk_hint_next_at
+        nonlocal kiosk_native_interaction
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
         nonlocal race_checkpoint, nearby_labels, nearby_pickups, pickup_scan, next_label_scan, world_seen
         with lock:
@@ -2304,6 +2310,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_walk_state = "waiting_checkpoint"
             tutorial_last_point = tutorial_npc = tutorial_npc_answered = None
             kiosk_confirmed_marker = None
+            kiosk_native_interaction = False
             kiosk_reopen_attempted = False
             kiosk_hint_attempts = 0
             kiosk_hint_next_at = 0.0
@@ -2837,7 +2844,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             tutorial_payloads = {
                 PacketBuilder.rpc_build("picked_up_interact", 18): "interaction",
                 build_json_packet(InterfaceID.CINEMATIC, {"t": 1}): "cinematic_stop",
-                build_json_packet(87, {"c": 1}): "kiosk_hint_close",
+                build_json_packet(KIOSK_HINT_INTERFACE, {"c": 1}): "kiosk_hint_close",
             }
             transport_diagnostics.attach(bot.session.protocol, tutorial_payloads)
         original_handle = bot.session.registration.handle
@@ -2983,7 +2990,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             # Native client closes its own modal locally after sending the close event.
                             # ACK is transport-only; the next normal kiosk interaction is a bounded test,
                             # not a fabricated quest completion or server confirmation.
-                            reopen_marker = kiosk_reopen_marker(task, kiosk_confirmed_marker, bot.api.getallpickups())
+                            reopen_marker = kiosk_reopen_marker(
+                                task, kiosk_confirmed_marker, bot.api.getallpickups(),
+                                native_interaction=kiosk_native_interaction,
+                            )
                             if (reopen_marker is not None and frozen is False
                                     and bot.api.getbotsyncstate() == "onfoot"
                                     and bot.api.getbottargetposition() is None
@@ -3054,6 +3064,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             elif tutorial_test and (last_sync := transport_diagnostics.snapshot()["onfoot"]["last"]) is not None \
                                     and math.dist(last_sync["position"], kiosk[2]) <= 0.5:
                                 native_probe = True
+                                kiosk_native_interaction = True
                                 tutorial_walk_state = "kiosk_pickup_requested"
                             elif tutorial_walk_state != "kiosk_wait_button":
                                 tutorial_walk_state = "kiosk_wait_button"
@@ -3112,7 +3123,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                                     record_test_event("kiosk_hint_close_attempt", attempt=kiosk_hint_attempts)
                             if still_open:
                                 transport_diagnostics.mark("kiosk_hint_close", "requested_at")
-                                queued = bot.api.close_interface(87)
+                                queued = bot.api.close_interface(KIOSK_HINT_INTERFACE)
                                 transport_diagnostics.mark("kiosk_hint_close", "queued", bool(queued))
                                 with lock:
                                     record_test_event("kiosk_hint_close_result", attempt=kiosk_hint_attempts, queued=bool(queued))

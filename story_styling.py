@@ -1,0 +1,185 @@
+"""Recorded route from the first shop to the styling center.
+
+PCAP elapsed 191.547–237.655 seconds; video 39074.mp4 around 02:30–03:40.
+Used only by the existing authorized tutorial-test controller. No paint purchase.
+"""
+import math
+from story_live import norm
+from story_route import valid_position, finish_call_line
+
+ROUTE = (
+    (2307.605, -1917.152, 21.036),
+    (2304.434, -1911.407, 21.029),
+    (2296.587, -1906.842, 21.031),
+    (2293.614, -1902.096, 21.031),
+    (2293.414, -1888.754, 21.031),
+    (2300.133, -1883.872, 21.030),
+    (2339.834, -1882.418, 21.029),
+    (2404.629, -1882.109, 21.029),
+    (2440.412, -1878.588, 21.030),
+    (2449.868, -1881.502, 21.031),
+    (2457.698, -1887.282, 21.031),
+    (2462.842, -1894.650, 21.031),
+    (2465.664, -1905.020, 21.031),
+    (2465.201, -1963.921, 21.029),
+    (2464.472, -2037.783, 21.030),
+    (2463.588, -2127.420, 21.030),
+    (2463.120, -2174.864, 21.021),
+    (2462.614, -2226.172, 21.008),
+    (2461.682, -2320.518, 20.983),
+    (2461.162, -2373.857, 20.983),
+    (2460.609, -2430.813, 20.983),
+    (2460.964, -2506.018, 20.987),
+    (2460.885, -2546.130, 20.986),
+    (2454.853, -2559.124, 20.988),
+    (2443.595, -2567.687, 20.948),
+    (2432.468, -2569.811, 21.023),
+    (2393.832, -2567.092, 20.999),
+    (2382.649, -2568.613, 21.018),
+    (2368.850, -2575.942, 22.417),
+    (2346.943, -2592.782, 21.476),
+    (2330.350, -2601.576, 21.109),
+    (2313.583, -2607.240, 21.007),
+)
+DESTINATION = (2314.316650390625, -2607.40625, 20.975709915161133)
+LINES = ("цвет посолидней подбери", "мокрый асфальт", "у молодежи модный")
+
+def is_task(task):
+    return norm(task).replace("–", "-").replace("—", "-") in (
+        "отправиться в стайлинг-центр", "отправиться в стайлинг центр",
+        "отправьтесь в стайлинг-центр", "отправьтесь в стайлинг центр",
+    )
+
+class StylingDrive:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.active = False
+        self.index = None
+        self.pending = False
+        self.error = None
+        self.line_index = 0
+        self.line_due = None
+        self.goal_due = None
+        self.goal_sent = False
+        self.progress_due = None
+        self.progress_sent = False
+        self.arrival_seen = False
+        self.garage_seen = False
+        self.destination = None
+        self.last_detail = None
+
+    def quest(self, task):
+        if is_task(task):
+            self.active = True
+        elif task:
+            self.reset()
+
+    def ui(self, iid, data, now, interior, pos):
+        if not self.active or not isinstance(data, dict):
+            return
+        if iid == 114 and data.get("o") == 1 and self.line_index < len(LINES):
+            duration = data.get("d")
+            line = norm(data.get("t"))
+            if (self.line_due is None and line.startswith("дядя слава:")
+                    and LINES[self.line_index] in line
+                    and type(duration) in (float, int) and math.isfinite(duration) and 0 < duration <= 60):
+                self.line_due = now + duration
+        elif iid == 13 and data.get("o") == 1 and data.get("t") == 3 and data.get("s") == -1:
+            name = norm(data.get("i"))
+            if name == "цель изменена" and data.get("b") == 0 and self.goal_due is None:
+                self.goal_due = now + 3.0
+            elif (name == "прогресс сохранен" and data.get("b") == 0
+                    and valid_position(pos) and math.dist(pos, DESTINATION) <= 35
+                    and self.progress_due is None):
+                self.arrival_seen = True
+                self.progress_due = now + 3.5
+        elif iid == 28 and data.get("o") == 1 and interior == 1:
+            self.garage_seen = True
+
+    def target(self, icons):
+        if not isinstance(icons, dict):
+            return
+        candidates = set()
+        for row in icons.values():
+            if isinstance(row, dict) and row.get("type") == 85 and row.get("style") == 0:
+                p = row.get("position")
+                if valid_position(p) and math.dist(p, DESTINATION) <= 12:
+                    candidates.add(tuple(p))
+        if len(candidates) == 1:
+            self.destination = next(iter(candidates))
+
+    def next_point(self, pos, moving):
+        if self.error or self.arrival_seen or self.garage_seen or not valid_position(pos):
+            return None
+        if self.index is None:
+            if math.dist(pos, ROUTE[0]) > 18:
+                self.error = "начальная позиция вне записанного маршрута"
+                return None
+            self.index = 0
+        if moving:
+            return None
+        def point(i):
+            return self.destination if i == len(ROUTE)-1 and self.destination is not None else ROUTE[i]
+        if self.pending:
+            if math.dist(pos, point(self.index)) > 3:
+                self.error = "точка маршрута не достигнута"
+                return None
+            self.pending = False
+            self.index += 1
+        while self.index < len(ROUTE) and math.dist(pos, point(self.index)) <= (0.8 if self.index == len(ROUTE)-1 else 2.0):
+            self.index += 1
+        if self.index == len(ROUTE):
+            return None
+        self.pending = True
+        return point(self.index)
+
+    def tick(self, api, session, icons, frozen, npc_busy, now):
+        if self.error:
+            return "styling_failed", self.error
+        if not api.is_connected():
+            return "styling_wait", "ожидается соединение"
+        # UI replies must run independently of vehicle motion and freeze state.
+        if self.line_due is not None and now >= self.line_due:
+            self.line_due = None
+            self.line_index += 1
+            if not finish_call_line(session):
+                self.error = "не удалось завершить реплику"
+                return "styling_failed", self.error
+            return "styling_line", "реплика Славы завершена %d/3" % self.line_index
+        if self.goal_due is not None and now >= self.goal_due and not self.goal_sent:
+            self.goal_sent = True
+            if not session.send_json(13, {"b": 1, "s": -1, "t": 1}, packet_name="interface_notification_response"):
+                self.error = "не удалось подтвердить смену цели"
+                return "styling_failed", self.error
+            return "styling_notice", "смена цели подтверждена"
+        if self.progress_due is not None and now >= self.progress_due and not self.progress_sent:
+            self.progress_sent = True
+            if not session.send_json(13, {"b": 0, "s": -1, "t": 1}, packet_name="interface_notification_response"):
+                self.error = "не удалось подтвердить сохранение прогресса"
+                return "styling_failed", self.error
+            return "styling_notice", "прогресс у гаража подтверждён"
+        if self.garage_seen:
+            return "styling_inside", "сервер открыл меню стайлинг-центра; покраска пока не автоматизирована"
+        if api.getbotinterior() != 0:
+            return "styling_inside", "сервер сменил интерьер; ожидается меню стайлинга"
+        if self.arrival_seen:
+            return "styling_arrived", "сервер сохранил прогресс; ожидается загрузка гаража"
+        if api.getbotsyncstate() != "vehicle" or frozen is True or npc_busy:
+            return "styling_wait", "ожидается управление автомобилем"
+        pos = api.getbotposition()
+        moving = api.getbottargetposition() is not None
+        # The target is stable while a movement request is in flight.
+        if not self.pending:
+            self.target(icons)
+        p = self.next_point(pos, moving)
+        if self.error:
+            return "styling_failed", self.error
+        if p is not None:
+            api.MoveToCoord(*p, mode="vehicle", completion_distance=0.5 if self.index == len(ROUTE)-1 else 1.5,
+                            stop_on_dialog=True)
+            return "styling_moving", "точка %d/%d" % (self.index+1, len(ROUTE))
+        if self.index == len(ROUTE):
+            return "styling_arrived", "достигнута точка стайлинг-центра; ждём переход"
+        return "styling_moving", "движение к точке %d/%d" % ((self.index or 0)+1, len(ROUTE))

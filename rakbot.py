@@ -31,6 +31,7 @@ import story_live
 import story_dialogs
 import story_route
 import story_medkit
+import story_styling
 from tutorial import (KIOSK_HINT_INTERFACE, WALK_TASKS, kiosk_hint_update, kiosk_marker,
                       normalize, npc_answer, parking_interaction_ready, parking_map_target, slava_interaction_ready,
                       slava_map_target, slava_marker, slava_return_target, walk_target)
@@ -1455,6 +1456,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     first_shop_drive = story_route.FirstShopDrive()
     first_shop_entry = story_route.FirstShopEntry()
     medkit_flow = story_medkit.FirstShop()
+    styling_drive = story_styling.StylingDrive()
     engine_prompt = {"data": None, "source": None, "received_at": 0.0, "sent": False, "command_sent": False}
     vehicle_hint = {"open": False, "attempts": 0, "next_at": 0.0, "queued": False}
     tutorial_trace = deque(maxlen=80) if tutorial else ()
@@ -1857,6 +1859,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             task = clean(text)
             if tutorial_test:
                 medkit_flow.quest(task)
+                styling_drive.quest(task)
             if tutorial and normalize(task) != normalize(tutorial_task):
                 tutorial_trace.append("Задание: " + task)
                 kiosk_textdraw_ids.clear()
@@ -2006,6 +2009,11 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             cbt2_auto.on_receive_json(interface_id, data)
             if tutorial_test and medkit_flow.active:
                 medkit_flow.ui(interface_id, data, time.monotonic(), api.getbotinterior())
+            if tutorial_test:
+                if interface_id == InterfaceID.QUEST_TASK and data.get("o") == 1 and story_styling.is_task(data.get("mq")):
+                    styling_drive.quest(data["mq"])
+                if styling_drive.active:
+                    styling_drive.ui(interface_id, data, time.monotonic(), api.getbotinterior(), api.getbotposition())
             if (tutorial_test and interface_id == InterfaceID.QUEST_TASK
                     and data.get("o") == 1 and story_route.first_shop_task(data.get("mq"))
                     and first_shop_drive.line_close_sent):
@@ -2147,6 +2155,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     if tutorial_test and (story_route.first_shop_task(tutorial_task) or story_route.first_shop_entry_task(tutorial_task)):
                         first_shop_drive.hud_hidden = True
                         tutorial_trace.append("24/7: HUD закрыт; сохраняем маршрут до указания Славы")
+                    elif tutorial_test and styling_drive.active:
+                        tutorial_trace.append("Стайлинг: HUD закрыт; сохраняем этап до загрузки гаража")
                     elif tutorial_test and medkit_flow.active:
                         tutorial_trace.append("24/7: HUD закрыт; сохраняем этап аптечки/выхода")
                     elif not (tutorial_test and story_live.preserve_kiosk_task(
@@ -2176,6 +2186,22 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         with lock:
             if tutorial_walk_state == "manual_stage" or not api.is_connected():
                 return False
+            if styling_drive.active:
+                tutorial_walk_attempted = True
+                try:
+                    state, detail = styling_drive.tick(api, bot.session, map_icons, frozen,
+                                                       bool(tutorial_npc or npc_keys), time.monotonic())
+                    if tutorial_walk_state != state or styling_drive.last_detail != detail:
+                        tutorial_walk_state = state
+                        styling_drive.last_detail = detail
+                        tutorial_trace.append("Стайлинг: " + detail)
+                        record_test_event("styling_drive", state=state, detail=detail,
+                                          index=styling_drive.index, lines=styling_drive.line_index)
+                except Exception as exc:
+                    styling_drive.error = type(exc).__name__
+                    tutorial_walk_state = "styling_failed"
+                    tutorial_trace.append("Стайлинг: ошибка " + type(exc).__name__)
+                return True
             if medkit_flow.active:
                 tutorial_walk_attempted = True
                 try:
@@ -2766,6 +2792,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             first_shop_drive.reset()
             first_shop_entry.reset()
             medkit_flow.reset()
+            styling_drive.reset()
             engine_prompt.update(data=None, source=None, received_at=0.0, sent=False, command_sent=False)
             vehicle_hint.update(open=False, attempts=0, next_at=0.0, queued=False)
             kiosk_hint_attempts = 0
@@ -3085,6 +3112,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                               "engine_wait_driver" if tutorial_test and story_live.engine_command_task(tutorial_task) else
                               "shop_drive_wait" if tutorial_test and story_route.first_shop_task(tutorial_task) else
                               "shop_entry_wait" if tutorial_test and story_route.first_shop_entry_task(tutorial_task) else
+                              "styling_wait" if tutorial_test and styling_drive.active else
                               "waiting_checkpoint" if normalize(tutorial_task) in WALK_TASKS else
                               "manual_stage" if tutorial_task else "waiting_quest") if tutorial else
                              "skip_error" if tutorial_skip_error else

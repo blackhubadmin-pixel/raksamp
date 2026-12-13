@@ -28,6 +28,7 @@ from chatmatch import parse_chat_line, is_repeatable, is_allowed_autotext
 from transport_diagnostics import TutorialTransportDiagnostics
 from story_reference import reference_matches
 import story_live
+import story_dialogs
 from tutorial import (WALK_TASKS, normalize, npc_answer, walk_target,
                       slava_map_target, slava_interaction_ready, kiosk_marker)
 
@@ -2060,6 +2061,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     unknown_ui.append(f"Интерфейс {interface_id}: " + " | ".join(values)[:1800])
 
     def run_story_live(api, auth_state):
+        nonlocal tutorial_walk_attempted
         if not tutorial_test or auth_state not in ("authenticated", "submitted") or is_stopping():
             return False
         with lock:
@@ -2069,13 +2071,21 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if action is not None and (normalize(tutorial_task) != "перекусить в уличном киоске" or
                                        tutorial_walk_state != "kiosk_menu_open"):
                 action = None
+            dispatch = story_live.execute
             if action is None:
-                action = story_live.vehicle_dialog_action(tutorial_task, api.GetDialog())
-            if action is None or action.kind in live_action_attempts:
+                dialog = api.GetDialog()
+                action = story_live.vehicle_dialog_action(tutorial_task, dialog)
+                if action is None:
+                    action = story_dialogs.choose(tutorial_task, dialog)
+                    dispatch = story_dialogs.execute
+            if action is None:
                 return False
+            if action.kind in live_action_attempts:
+                return True  # Never fall through to movement while the same dialog is pending.
             live_action_attempts.add(action.kind)
+            tutorial_walk_attempted = True
             try:
-                sent = story_live.execute(api, action)
+                sent = dispatch(api, action)
                 tutorial_trace.append("Тест сюжета: " + action.kind +
                                       (" — вызов API выполнен; ждём смену задания" if sent else " — API отказал"))
                 record_test_event("story_action_dispatch", action=action.kind, dispatched=sent)

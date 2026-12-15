@@ -56,6 +56,11 @@ class TestDemo(AioHTTPTestCase):
         with patch.object(main.time,'time',return_value=now+10800):
             s=(await post(dict(guest=g,op='credit',amount=50000,rev=s['rev'])))['state']
         for c in main.cases:
+            if main.free_case(c):
+                for mode in main.RTP_MODES:
+                    weights=main.CASE_ODDS[mode][c['key']]
+                    self.assertGreater(sum(weights),0)
+                    self.assertTrue(all(w==0 for i,w in zip(c['pool'],weights) if main.gifts[i]['type']!='TON'))
             n=1 if c['category']=='deposit' else 5
             d=dict(guest=g,op='open',key=c['key'],n=n,rev=s['rev'])
             before=s['balance']
@@ -64,6 +69,8 @@ class TestDemo(AioHTTPTestCase):
             self.assertEqual(len(r['won']),n)
             if c['category']=='deposit': await post(dict(d,rev=s['rev']),400)
             drops=s['lastOpen']['drops']
+            if main.free_case(c):
+                self.assertTrue(all(main.gifts[i]['type']=='TON' for i in drops.values()))
             self.assertEqual(list(drops),r['won'])
             self.assertTrue(all(i in c['pool'] for i in drops.values()))
             credited=0
@@ -75,8 +82,8 @@ class TestDemo(AioHTTPTestCase):
             self.assertEqual(s['balance'],before+credited)
         await post(d,400)
         from unittest.mock import patch
-        op=dict(guest=g,op='open',key='DAILY',n=3,rev=s['rev'],operationId=secrets.token_hex(16))
-        with patch.object(main,'draw',side_effect=[1,18,1]):
+        op=dict(guest=g,op='open',key='TRASH',n=3,rev=s['rev'],operationId=secrets.token_hex(16))
+        with patch.object(main,'draw',side_effect=[0,6,0]):
             one=await post(op)
             retry=await post(op)
             self.assertEqual(retry['won'],one['won'])
@@ -84,10 +91,10 @@ class TestDemo(AioHTTPTestCase):
             self.assertEqual(retry['live'],one['live'])
         shared=(await post(dict(op='sync',auth=auth)))['live']
         self.assertEqual(shared,one['live'])
-        self.assertEqual([e['model'] for e in shared['recent'][:3]],[1,18,1])
+        self.assertEqual([e['model'] for e in shared['recent'][:3]],[0,6,0])
         self.assertNotIn('uid',shared['recent'][0])
         self.assertNotIn('name',shared['recent'][0])
-        self.assertEqual(one['state']['balance'],s['balance']+2*main.gifts[1]['value'])
+        self.assertEqual(one['state']['balance'],s['balance']+2*main.gifts[0]['value'])
         self.assertEqual(len(one['state']['bag']),len(s['bag'])+1)
         s=one['state']
         await post(dict(guest=g,op='sell',ids=one['won'][:1],rev=s['rev']),400)
@@ -96,7 +103,7 @@ class TestDemo(AioHTTPTestCase):
         sale_retry=await post(sale)
         self.assertEqual(sale_retry['state'],sold['state'])
         self.assertEqual(sale_retry['live'],sold['live'])
-        self.assertEqual(sold['state']['balance'],s['balance']+main.gifts[18]['value'])
+        self.assertEqual(sold['state']['balance'],s['balance']+main.gifts[6]['value'])
         s=sold['state']
         await post(op,400)
         k=next(iter(s['bag']))
@@ -107,4 +114,22 @@ class TestDemo(AioHTTPTestCase):
             d=dict(guest=g,op=op,code='DEMO',rev=s['rev'])
             s=(await post(d))['state']
             await post(dict(d,rev=s['rev']),400)
+        async def admin(d,status=200):
+            r=await self.client.post('/api/admin',json=dict(d,auth=auth))
+            body=await r.json()
+            self.assertEqual(r.status,status,body)
+            return body
+        await admin(dict(op='promo_list'),403)
+        with patch.object(main,'owners',{'3'}):
+            created=await admin(dict(op='promo_create',code='TESTBONUS',amount=250,model=6,quantity=2,maxUses=1))
+            self.assertTrue(any(p['code']=='TESTBONUS' for p in created['promos']))
+            await admin(dict(op='promo_create',code='TESTBONUS',amount=250,model=None,quantity=0,maxUses=0),400)
+            before=s
+            s=(await post(dict(guest=g,op='promo',code='testbonus',rev=s['rev'])))['state']
+            self.assertEqual(s['balance'],before['balance']+250)
+            self.assertEqual(len(s['bag']),len(before['bag'])+2)
+            await post(dict(guest=g,op='promo',code='TESTBONUS',rev=s['rev']),400)
+            await post(dict(auth=auth,op='promo',code='TESTBONUS',rev=0),400)
+            await admin(dict(op='promo_toggle',code='TESTBONUS',active=False))
+            self.assertFalse(next(p for p in (await admin(dict(op='promo_list')))['promos'] if p['code']=='TESTBONUS')['active'])
 if __name__=='__main__':unittest.main()

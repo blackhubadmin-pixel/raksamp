@@ -34,6 +34,10 @@ db.execute('CREATE TABLE IF NOT EXISTS bot_menus (chat_id TEXT PRIMARY KEY, mess
 db.execute('CREATE TABLE IF NOT EXISTS live_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, model INTEGER NOT NULL, value INTEGER NOT NULL, kind TEXT NOT NULL)')
 db.execute('CREATE INDEX IF NOT EXISTS live_events_day ON live_events(at)')
 db.execute('CREATE TABLE IF NOT EXISTS simulation_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+db.execute('CREATE TABLE IF NOT EXISTS promo_codes (code TEXT PRIMARY KEY, amount INTEGER NOT NULL, model INTEGER, quantity INTEGER NOT NULL, max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)')
+db.execute('CREATE TABLE IF NOT EXISTS promo_redemptions (code TEXT NOT NULL, uid TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(code,uid))')
+for legacy_code in ('DEMO','MINT'):
+    db.execute('INSERT OR IGNORE INTO promo_codes(code,amount,model,quantity,max_uses) VALUES (?,1000,NULL,0,0)',(legacy_code,))
 db.commit()
 owners={x.strip() for x in os.getenv('OWNER_IDS','').split(',') if re.fullmatch('[1-9][0-9]{0,15}',x.strip())}
 
@@ -114,13 +118,20 @@ def effective_rtp(s):
     overrides=s.get('rtpOverride',{})
     return {k:overrides.get(k) if overrides.get(k) in RTP_MODES else defaults[k] for k in RTP_KINDS}
 
+def free_case(case):
+    return case['cost']==0 or case['category']=='deposit'
+
 def case_weights(case,mode):
-    if mode=='medium': return case['weights']
+    if mode=='medium':
+        return [0 if free_case(case) and gifts[i]['type']!='TON' else w for i,w in zip(case['pool'],case['weights'])]
     scale=max(100,case['cost'],sorted(gifts[i]['value'] for i in case['pool'])[len(case['pool'])//2])
     result=[]
     for i,w in zip(case['pool'],case['weights']):
+        if free_case(case) and gifts[i]['type']!='TON':
+            result.append(0)
+            continue
         v=gifts[i]['value']
-        # Integer arithmetic; all outcomes remain possible. Shift the expected value, not a guaranteed result.
+        # Shift the expected value among eligible outcomes.
         numerator=(scale+v)**2
         denominator=scale**2
         if mode=='low': numerator,denominator=denominator,numerator
@@ -130,8 +141,10 @@ def case_weights(case,mode):
 CASE_ODDS={mode:{c['key']:case_weights(c,mode) for c in cases} for mode in RTP_MODES}
 
 def draw(case):
-    ticket=secrets.randbelow(sum(case['weights']))
-    for i,weight in zip(case['pool'],case['weights']):
+    weights=[0 if free_case(case) and gifts[i]['type']!='TON' else w for i,w in zip(case['pool'],case['weights'])]
+    check(sum(weights)>0,'Нет доступных наград')
+    ticket=secrets.randbelow(sum(weights))
+    for i,weight in zip(case['pool'],weights):
         if ticket<weight:
             return i
         ticket-=weight
@@ -148,7 +161,7 @@ def upgrade_bp(value,goal,mode='medium'):
     if mode=='high': return min(9900,max(1,base*3//2))
     return base
 
-def change(s,d):
+def change(s,d,player_uid=None):
     op=d['op']
     old=s['balance']
     won=[]
@@ -236,13 +249,28 @@ def change(s,d):
         s['day']=today
         s['balance']+=500
         title='Ежедневный бонус'
-    elif op in ('promo','opens','sales'):
+    elif op=='promo':
+        code=normalize_promo(d.get('code'))
+        check(player_uid is not None,'Откройте приложение')
+        row=db.execute('SELECT amount,model,quantity,max_uses,uses,active FROM promo_codes WHERE code=?',(code,)).fetchone()
+        check(row and row[5],'Промокод не найден или отключён')
+        amount,model,quantity,limit,uses,_=row
+        check(not (code in ('DEMO','MINT') and 'promo' in s['claimed']),'Промокод уже активирован')
+        check(not db.execute('SELECT 1 FROM promo_redemptions WHERE code=? AND uid=?',(code,player_uid)).fetchone(),'Промокод уже активирован')
+        check(not limit or uses<limit,'Лимит активаций исчерпан')
+        db.execute('INSERT INTO promo_redemptions VALUES (?,?,?)',(code,player_uid,int(time.time())))
+        db.execute('UPDATE promo_codes SET uses=uses+1 WHERE code=?',(code,))
+        s['balance']+=amount
+        if model is not None:
+            for _ in range(quantity): add(model)
+        if code in ('DEMO','MINT'): s['claimed'].append('promo')
+        title='Промокод · '+code
+    elif op in ('opens','sales'):
         check(op not in s['claimed'],'Уже активировано')
-        if op=='promo':check(d['code'].strip().upper()in ('DEMO','MINT'),'Неверный код')
-        else:check(s[op]>0,'Задание ещё не выполнено')
+        check(s[op]>0,'Задание ещё не выполнено')
         s['claimed'].append(op)
-        s['balance']+=1000 if op=='promo' else 200
-        title='Промокод' if op=='promo' else 'Награда за задание'
+        s['balance']+=200
+        title='Награда за задание'
     else:raise ValueError('Неизвестная операция')
     if op in ('open','craft','upgrade'):s['points']+=10*max(1,len(won))
     if won:
@@ -276,7 +304,7 @@ async def api(req):
                     out['won']=prior['won']
                 else:
                     check(type(d['rev'])==int and d['rev']==s['rev'],'Данные изменились. Обновите страницу')
-                    out['won']=change(s,d)
+                    out['won']=change(s,d,uid)
                     publish_live(s,d['op'],out['won'])
                     s['rev']+=1
                     s['lastAction']=dict(id=opid,op=d['op'],won=out['won']) if opid else {}
@@ -290,6 +318,16 @@ async def api(req):
     except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
         return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)
 
+def normalize_promo(raw):
+    check(isinstance(raw,str),'Введите промокод')
+    code=raw.strip().upper()
+    check(re.fullmatch(r'[A-Z0-9_-]{1,24}',code),'Код: 1–24 латинских буквы, цифры, дефис или подчёркивание')
+    return code
+
+def list_promos():
+    columns=('code','amount','model','quantity','maxUses','uses','active')
+    return [dict(zip(columns,row)) for row in db.execute('SELECT code,amount,model,quantity,max_uses,uses,active FROM promo_codes ORDER BY rowid DESC')]
+
 async def admin_api(req):
     try:
         check(req.content_type=='application/json')
@@ -298,6 +336,29 @@ async def admin_api(req):
         if not is_admin(actor):
             return web.json_response({'error':'Нет доступа'},status=403)
         op=d.get('op')
+        if op in ('promo_list','promo_create','promo_toggle'):
+            with db:
+                if op!='promo_list':
+                    db.execute('BEGIN IMMEDIATE')
+                    code=normalize_promo(d.get('code'))
+                    if op=='promo_create':
+                        amount=d.get('amount',0); model=d.get('model'); quantity=d.get('quantity',0); limit=d.get('maxUses',0)
+                        check(type(amount)==int and 0<=amount<=10000000000,'Некорректная сумма')
+                        check(type(limit)==int and 0<=limit<=1000000,'Некорректный лимит')
+                        check(type(quantity)==int and 0<=quantity<=20,'Количество подарков: 1–20')
+                        if model is None: check(quantity==0,'Выберите подарок')
+                        else: check(type(model)==int and 0<=model<len(gifts) and gifts[model]['type']=='GIFT' and quantity>0,'Выберите виртуальный подарок')
+                        check(amount>0 or quantity>0,'Укажите награду')
+                        check(not db.execute('SELECT 1 FROM promo_codes WHERE code=?',(code,)).fetchone(),'Такой промокод уже существует')
+                        db.execute('INSERT INTO promo_codes(code,amount,model,quantity,max_uses) VALUES (?,?,?,?,?)',(code,amount,model,quantity,limit))
+                        admin_log(actor,'all','promo_create',dict(code=code,amount=amount,model=model,quantity=quantity,maxUses=limit))
+                    else:
+                        active=d.get('active')
+                        check(type(active)==bool,'Некорректный статус')
+                        check(db.execute('UPDATE promo_codes SET active=? WHERE code=?',(int(active),code)).rowcount==1,'Промокод не найден')
+                        admin_log(actor,'all','promo_toggle',dict(code=code,active=active))
+                out={'promos':list_promos()}
+            return web.json_response(out,headers={'Cache-Control':'no-store'})
         if op in ('rtp_global_get','rtp_global_set'):
             with db:
                 if op=='rtp_global_set':
@@ -372,8 +433,8 @@ async def admin_api(req):
                 admin_log(actor,uid,op,detail)
             out={'telegramId':target,'balance':s['balance'],'bag':s['bag'],'rev':s['rev'],'rtpOverride':s.get('rtpOverride',{}),'rtp':effective_rtp(s),'globalRtp':global_rtp()}
         return web.json_response(out,headers={'Cache-Control':'no-store'})
-    except (ValueError,TypeError,KeyError,AttributeError,IndexError):
-        return web.json_response({'error':'Некорректный запрос или данные изменились. Обновите поиск.'},status=400)
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
+        return web.json_response({'error':str(e) if type(e)==ValueError else 'Некорректный запрос. Обновите раздел.'},status=400)
 
 async def bot():
     async with ClientSession(timeout=ClientTimeout(total=45)) as session:

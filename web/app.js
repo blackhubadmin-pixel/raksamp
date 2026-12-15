@@ -386,8 +386,11 @@ function desired(){
 // Exact integer threshold mirrored by main.upgrade_bp and checked by the server.
 function upgradeBp(value,goal){
  if(!value||!(goal>value))return 0
- const base=95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
- return rtp.upgrades==='low'?Math.max(1900,Math.min(7500,Math.floor(base/2))):rtp.upgrades==='high'?Math.max(6000,Math.min(7500,Math.floor(base*3/2))):Math.max(1900,Math.min(7500,base))
+ const raw=95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
+ const base=Math.max(1900,Math.min(7500,raw)),span=5600
+ if(rtp.upgrades==='low')return 1900+Math.floor(((base-1900)**2+span/2)/span)
+ if(rtp.upgrades==='high')return 7500-Math.floor(((7500-base)**2+span/2)/span)
+ return base
 }
 function upgrade(){
  const src=S.bag[selected[0]],v=G[src]?.value||0

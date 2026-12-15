@@ -1,0 +1,179 @@
+import os, json, sqlite3, time, hmac, hashlib, secrets, asyncio, re
+from urllib.parse import parse_qsl
+from datetime import datetime, timezone
+from pathlib import Path
+from aiohttp import web, ClientSession, ClientTimeout
+from catalog import cases,gifts,web as root
+
+token=os.getenv('BOT_TOKEN','').strip()
+url=os.getenv('WEBAPP_URL','').strip()
+guest=os.getenv('ALLOW_GUEST','0' if token else '1')=='1'
+dbpath=Path(os.getenv('DB_PATH','data/mint.sqlite3'))
+dbpath.parent.mkdir(parents=True,exist_ok=True)
+db=sqlite3.connect(dbpath)
+db.execute('PRAGMA journal_mode=WAL')
+db.execute('CREATE TABLE IF NOT EXISTS players (uid TEXT PRIMARY KEY, data TEXT NOT NULL)')
+db.commit()
+
+def check(ok,msg='Проверьте выбор'):
+    if not ok: raise ValueError(msg)
+
+def identify(data):
+    raw=data.get('auth','')
+    if not raw:
+        g=data.get('guest','')
+        check(guest and re.fullmatch('[a-f0-9]{48}',g),'Откройте приложение из Telegram')
+        return 'g'+hashlib.sha256(g.encode()).hexdigest(),'Гость'
+    d=dict(parse_qsl(raw,keep_blank_values=True,strict_parsing=True))
+    sig=d.pop('hash','')
+    key=hmac.digest(b'WebAppData',token.encode(),'sha256')
+    msg='\n'.join(k+'='+d[k] for k in sorted(d))
+    check(token and hmac.compare_digest(sig,hmac.digest(key,msg.encode(),'sha256').hex()),'Неверная подпись Telegram')
+    check(-60<time.time()-int(d['auth_date'])<86400,'Заново откройте приложение в Telegram')
+    u=json.loads(d['user'])
+    return 't'+str(int(u['id'])),u.get('first_name','Игрок')[:30]
+
+def fresh():
+    return dict(balance=50000,bag={},log=[],opens=0,sales=0,points=0,claimed=[],day='',friends=0,fast=False,rev=0,steps={})
+
+def change(s,d):
+    op=d['op']
+    old=s['balance']
+    won=[]
+    def add(i):
+        uid=secrets.token_hex(8)
+        s['bag'][uid]=i
+        won.append(uid)
+    def take(n):
+        ids=d['ids']
+        check(isinstance(ids,list) and len(ids)==len(set(ids))==n and all(k in s['bag'] for k in ids),'Выберите нужное число подарков')
+        return sum(gifts[s['bag'].pop(k)]['value'] for k in ids)
+    def target():
+        i=d['target']
+        check(type(i)==int and 0<=i<len(gifts))
+        return i,gifts[i]['value']
+    if op=='open':
+        c=next((x for x in cases if x['key']==d['key']),None)
+        n=d['n']
+        check(c and type(n)==int and n in (1,2,3,4,5))
+        check(s['balance']>=n*c['cost'],'Недостаточно виртуальных GRAM')
+        seq=c['sequence']
+        pos=s['steps'].get(c['key'],0)
+        for j in range(n):add(seq[(pos+j)%len(seq)])
+        s['steps'][c['key']]=(pos+n)%len(seq)
+        s['opens']+=n
+        title=c['name']+' × '+str(n)
+    elif op=='sell':
+        n=len(d['ids'])
+        check(1<=n<=100)
+        title='Продажа · '+', '.join(gifts[s['bag'][i]]['name'] for i in d['ids'])
+        s['balance']+=take(n)
+        s['sales']+=n
+    elif op=='upgrade':
+        i,v=target()
+        ids=d['ids']
+        check(isinstance(ids,list) and len(ids)==1 and ids[0] in s['bag'])
+        source=s['bag'][ids[0]]
+        check(v>gifts[source]['value'],'Выберите цель дороже исходного подарка')
+        turn=s.get('upgrades',0)
+        s['upgrades']=turn+1
+        if turn%2==0:
+            take(1)
+            add(i)
+            title='Успешный апгрейд'
+        else:
+            title='Неудачный апгрейд · сохранён '+gifts[source]['name']
+    elif op=='craft':
+        value=take(3)
+        idx=min(range(len(gifts)),key=lambda i:abs(gifts[i]['value']-value))
+        add(idx)
+        title='Крафт'
+    elif op=='fast':
+        s['fast']=not s['fast']
+        return []
+    elif op=='credit':
+        s['balance']+=10000
+        title='Демо-пополнение'
+    elif op=='friend':
+        check(s['friends']<3,'Все демо-друзья добавлены')
+        s['friends']+=1
+        title='Новый демо-друг'
+    elif op=='daily':
+        today=datetime.now(timezone.utc).date().isoformat()
+        check(s['day']!=today,'Бонус уже получен')
+        s['day']=today
+        s['balance']+=500
+        title='Ежедневный бонус'
+    elif op in ('promo','opens','sales'):
+        check(op not in s['claimed'],'Уже активировано')
+        if op=='promo':check(d['code'].strip().upper()=='DEMO','Неверный код')
+        else:check(s[op]>0,'Задание ещё не выполнено')
+        s['claimed'].append(op)
+        s['balance']+=1000 if op=='promo' else 200
+        title='Промокод' if op=='promo' else 'Награда за задание'
+    else:raise ValueError('Неизвестная операция')
+    if op in ('open','craft','upgrade'):s['points']+=10*max(1,len(won))
+    if won:title+=' · '+', '.join(gifts[s['bag'][k]]['name'] for k in won)
+    s['log']=[[int(time.time()),title,s['balance']-old]]+s['log'][:199]
+    return won
+
+async def api(req):
+    try:
+        check(req.content_type=='application/json')
+        d=await req.json()
+        uid,name=identify(d)
+        with db:
+            row=db.execute('SELECT data FROM players WHERE uid=?',(uid,)).fetchone()
+            s=json.loads(row[0]) if row else fresh()
+            out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat())
+            if d['op']=='state':
+                out.update(cases=cases,gifts=gifts)
+            else:
+                check(d['rev']==s['rev'],'Данные изменились. Обновите страницу')
+                out['won']=change(s,d)
+                s['rev']+=1
+                db.execute('INSERT OR REPLACE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
+        return web.json_response(out,headers={'Cache-Control':'no-store'})
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
+        return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)
+
+async def bot():
+    async with ClientSession(timeout=ClientTimeout(total=45)) as session:
+        async def call(method,**data):
+            async with session.post('https://api.telegram.org/bot'+token+'/'+method,json=data) as r:
+                body=await r.json()
+                if not body['ok']: raise RuntimeError(r.status)
+                return body['result']
+        offset=0
+        ready=False
+        while True:
+            try:
+                if not ready:
+                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='Демо',web_app=dict(url=url)))
+                    ready=True
+                for event in await call('getUpdates',offset=offset,timeout=25,allowed_updates=['message']):
+                    offset=event['update_id']+1
+                    m=event.get('message',{})
+                    if m.get('chat',{}).get('type')=='private' and m.get('text','').startswith(('/start','/help','/play')):
+                        await call('sendMessage',chat_id=m['chat']['id'],text='Независимая демоверсия • 500 виртуальных GRAM на старте. Подарки без стоимости. Платежей и вывода нет. Промокод DEMO.',reply_markup={'inline_keyboard':[[dict(text='Открыть демо',web_app=dict(url=url))]]})
+            except Exception as e:
+                print('Bot API:',type(e).__name__, 'Проверьте токен, домен и отсутствие webhook',flush=True)
+                await asyncio.sleep(6)
+
+async def lifecycle(app):
+    task=None
+    if token and url.startswith('https://'):task=asyncio.create_task(bot())
+    else:print('Web only. Для бота нужны BOT_TOKEN и WEBAPP_URL с HTTPS.',flush=True)
+    yield
+    if task:
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
+    db.close()
+
+app=web.Application(client_max_size=32768)
+app.cleanup_ctx.append(lifecycle)
+async def index(req):return web.FileResponse(root/'index.html')
+app.router.add_post('/api',api)
+app.router.add_get('/',index)
+app.router.add_static('/',root)
+if __name__=='__main__':web.run_app(app,host=os.getenv('HOST','0.0.0.0'),port=int(os.getenv('PORT','8000')),access_log=None)

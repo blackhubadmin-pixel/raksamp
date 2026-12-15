@@ -1,0 +1,10 @@
+.env
+__pycache__/
+data/
+*.sqlite3*
+*.db*
+.venv/
+
+own/
+*.part
+.gift-cache/

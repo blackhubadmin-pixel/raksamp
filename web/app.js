@@ -387,7 +387,7 @@ function desired(){
 function upgradeBp(value,goal){
  if(!value||!(goal>value))return 0
  const base=95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
- return rtp.upgrades==='low'?Math.max(1,Math.floor(base/2)):rtp.upgrades==='high'?Math.min(9900,Math.max(1,Math.floor(base*3/2))):base
+ return rtp.upgrades==='low'?Math.max(1900,Math.min(7500,Math.floor(base/2))):rtp.upgrades==='high'?Math.max(6000,Math.min(7500,Math.floor(base*3/2))):Math.max(1900,Math.min(7500,base))
 }
 function upgrade(){
  const src=S.bag[selected[0]],v=G[src]?.value||0

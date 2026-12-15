@@ -4,6 +4,8 @@ const view=$('#view'),home=$('#cases-page'),drawer=$('#drawer'),coin=$('.coin').
 const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',history:'История операций',admin:'Админ-панель'}
 const tabs=Object.keys(titles).slice(0,3)
 let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false,topupCooldown=10800
+let rtp={cases:'medium',upgrades:'medium'},caseOdds={},adminTab='users',adminGlobal=null
+const rtpLabels={low:'Низкое',medium:'Среднее',high:'Высокое',inherit:'Общее'}
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
 const tg=window.Telegram?.WebApp
 const auth=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||''
@@ -81,7 +83,7 @@ function pending(id){
 async function request(op,extra={}){
  const writing=op!=='state'
  const operationId=writing?Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''):undefined
- const body=JSON.stringify({auth,guest,op,rev:S?.rev,operationId,...extra})
+ const body=JSON.stringify({auth,guest,op,rev:S?.rev,operationId,knownCaseMode:rtp.cases,...extra})
  if(writing)pending(operationId)
  const send=()=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:writing,signal:AbortSignal.timeout(15000)})
  let response
@@ -97,6 +99,8 @@ async function request(op,extra={}){
  isAdmin=r.isAdmin===true
  const adminLink=$('#admin-link');if(adminLink)adminLink.hidden=!isAdmin
  if(r.cases){C=r.cases;G=r.gifts}
+ if(r.rtp)rtp=r.rtp
+ if(r.caseOdds)caseOdds=r.caseOdds
  if(Number.isFinite(r.topupCooldown))topupCooldown=r.topupCooldown
  updateLiveFeed(r.live)
  if(r.cases)for(const card of all('.case[data-case]')){
@@ -194,6 +198,18 @@ function openingLabel(){
  if(depositCase())return depositClaimed()?'Уже открыт':depositEligible()?'Открыть бесплатно':'Пополните на '+fmt(c.cost)+' TON'
  return 'Открыть'+(n>1?' ×'+n:'')+' '+(c.cost?badge(c.cost*n):'бесплатно')
 }
+function caseProbability(i){
+ const w=caseOdds[c.key]||c.weights
+ const total=w.reduce((a,b)=>a+b,0)
+ const p=c.pool.reduce((a,v,j)=>a+(v===i?w[j]:0),0)/total*100
+ return p>0&&p<0.0001?'&lt;0,0001%':p.toFixed(4).replace('.',',')+'%'
+}
+function caseModeInfo(){
+ const w=caseOdds[c.key]||c.weights
+ const total=w.reduce((a,b)=>a+b,0)
+ const expected=c.pool.reduce((a,i,j)=>a+G[i].value*w[j],0)/total
+ return '<div class="rtp-notice">'+hint('Симуляция · Отдача кейсов: '+rtpLabels[rtp.cases])+hint('Средняя виртуальная стоимость результата: '+fmt(expected)+' TON. Не гарантия выигрыша.')+'</div>'
+}
 function casePage(){
  prizes=prizes.filter(k=>k in S.bag||G[S.lastOpen?.drops[k]]?.type==='TON')
  const sellable=prizes.filter(k=>Object.hasOwn(S.bag,k))
@@ -202,7 +218,7 @@ function casePage(){
  '<div class="rctrl">'+(prizes.length?(depositCase()?rb('again','Уже открыт','rdim',true):rb('again','Открыть ещё'))+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
  rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low)+(depositCase()&&!depositClaimed()&&!depositEligible()?rb('deposit','Пополнить виртуальный баланс','rdim'):''))+
  (depositCase()?hint(depositClaimed()?'Бонусный кейс уже получен':'Один раз за всё время после одного пополнения на '+fmt(c.cost)+' TON или больше.'):'<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div>')+'</div></article>'+
- '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].sort(byPrice).map(i=>card(i,'info:'+i)))
+ caseModeInfo()+'<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...new Set(c.pool)].sort(byPrice).map(i=>card(i,'info:'+i,'<small class="rtp-odds">'+caseProbability(i)+'</small>')))
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 // Vertical tracks. Position expressed in pitches remaining before the centreline.
@@ -333,7 +349,8 @@ function desired(){
 // Exact integer threshold mirrored by main.upgrade_bp and checked by the server.
 function upgradeBp(value,goal){
  if(!value||!(goal>value))return 0
- return 95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
+ const base=95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
+ return rtp.upgrades==='low'?Math.max(1,Math.floor(base/2)):rtp.upgrades==='high'?Math.min(9900,Math.max(1,Math.floor(base*3/2))):base
 }
 function upgrade(){
  const src=S.bag[selected[0]],v=G[src]?.value||0
@@ -343,7 +360,7 @@ function upgrade(){
  (G[i]?rb('clear:'+which,removeIcon,'rclear')+'<button data-act="slot:'+which+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>':
  '<button data-act="slot:'+which+'"><b>'+addIcon+'</b>Выберите подарок<br>из инвентаря'+(which==='target'?'<br>сервиса':'')+'</button>')+'</div>'
  const tag=left?'Ваш инвентарь':'Желаемый подарок'
- return '<section class="rmachine"><div class="rring" data-bp="'+bp+'" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle">'+pointer+'</div><div class="rlabel">'+String(pct).replace('.',',')+'<small>%</small><span>ШАНС</span></div></div>'+
+ return '<div class="rtp-notice">'+hint('Симуляция · Отдача апгрейдов: '+rtpLabels[rtp.upgrades]+' · Показанный шанс действует на эту попытку.')+'</div><section class="rmachine"><div class="rring" data-bp="'+bp+'" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle">'+pointer+'</div><div class="rlabel">'+String(pct).replace('.',',')+'<small>%</small><span>ШАНС</span></div></div>'+
  '<div class="rplay">'+rb('play','Начать апгрейд','',!bp)+rb('fast',bolt,S.fast?'ry':'rdim')+'</div></section>'+
  '<div class="rslots">'+slot(src,'bag')+slot(target,'target')+'</div>'+
  '<div class="rtabs">'+['bag','target'].map((k,j)=>rb('shelf:'+k,j?'Желаемый подарок':'Ваш инвентарь',shelf===k?'ractive':'rdim')).join('')+'</div>'+
@@ -389,7 +406,7 @@ function game(){
 }
 const adminEsc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
 async function adminRequest(op,extra={}){
- const response=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op,telegramId:op==='find'?adminId:adminPlayer.telegramId,rev:adminPlayer?.rev,...extra}),signal:AbortSignal.timeout(15000)})
+ const response=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op,telegramId:op==='find'?adminId:adminPlayer?.telegramId,rev:adminPlayer?.rev,...extra}),signal:AbortSignal.timeout(15000)})
  const result=await response.json()
  if(!response.ok){
   if(response.status===403){isAdmin=false;$('#admin-link').hidden=true}
@@ -397,21 +414,66 @@ async function adminRequest(op,extra={}){
  }
  return result
 }
+function rtpFields(settings,scope){
+ return ['cases','upgrades'].map(k=>{
+  const label=k==='cases'?'Кейсы':'Апгрейды'
+  const modes=scope==='individual'?['inherit','low','medium','high']:['low','medium','high']
+  const active=settings[k]||(scope==='individual'?'inherit':'medium')
+  return panel(heading(label)+hint('Текущий режим: '+rtpLabels[active])+modes.map(m=>btn('adminrtp:'+k+'-'+m,rtpLabels[m],m===active?'blue':'soft',m===active)).join(''))
+ }).join('')
+}
 function adminBody(){
  if(!isAdmin)return hint('Нет доступа')
+ const tabsHtml='<div class="admin-tabs">'+[['users','Пользователи'],['individual','Индивидуальное RTP'],['global','Общее RTP']].map(([k,label])=>btn('admintab:'+k,label,adminTab===k?'blue':'soft')).join('')+'</div>'
+ const lookup=panel(heading('Поиск пользователя')+'<label for="admin-id">Telegram ID</label><input id="admin-id" inputmode="numeric" autocomplete="off" placeholder="Например, 123456789" value="'+adminEsc(adminId)+'">'+btn('adminfind','Найти'))
+ if(adminTab==='individual'){
+  const p=adminPlayer
+  return '<div class="admin-panel">'+tabsHtml+lookup+(p?panel('<strong>ID '+adminEsc(p.telegramId)+'</strong>'+hint('Действует сейчас: кейсы — '+rtpLabels[p.rtp.cases]+', апгрейды — '+rtpLabels[p.rtp.upgrades]))+rtpFields(p.rtpOverride||{},'individual'):hint('Найдите пользователя по Telegram ID.'))+hint('Только виртуальная симуляция. Игрок видит действующий режим и шансы.')+'</div>'
+ }
+ if(adminTab==='global'){
+  return '<div class="admin-panel">'+tabsHtml+hint('Настройки по умолчанию для всех игроков без индивидуального переопределения.')+(adminGlobal?rtpFields(adminGlobal,'global'):btn('adminloadglobal','Загрузить настройки'))+hint('Только виртуальная симуляция. Высокое не гарантирует выигрыш.')+'</div>'
+ }
  const p=adminPlayer
  const modelOptions=G.map((g,i)=>i).sort(byPrice).map(i=>G[i].type==='GIFT'?'<option value="'+i+'">'+adminEsc(G[i].name)+' · '+fmt(G[i].value)+'</option>':'').join('')
  const items=p?Object.entries(p.bag).sort((a,b)=>byPrice(a[1],b[1])).map(([k,i])=>{
   const g=G[i];if(!g)return ''
   return '<div class="admin-item">'+(giftImage(g)?'<img loading="lazy" src="'+adminEsc(giftImage(g))+'" alt="">':'')+'<div><strong>'+adminEsc(g.name)+'</strong><small>'+fmt(g.value)+'</small></div>'+btn('adminremove:'+k,'Удалить','soft')+'</div>'
  }).join(''):''
- return '<div class="admin-panel">'+panel(heading('Поиск пользователя')+'<label for="admin-id">Telegram ID</label><input id="admin-id" inputmode="numeric" autocomplete="off" placeholder="Например, 123456789" value="'+adminEsc(adminId)+'">'+btn('adminfind','Найти'))+
+ return '<div class="admin-panel">'+tabsHtml+lookup+
  (p?panel('<div class="admin-target"><strong>ID '+adminEsc(p.telegramId)+'</strong><small>Виртуальные средства и предметы</small></div>'+heading('Баланс')+'<div class="admin-balance">'+money(p.balance)+'</div><label for="admin-amount">Сумма в единицах баланса</label><input id="admin-amount" inputmode="decimal" placeholder="0,00"><div class="admin-actions">'+btn('adminadd','Выдать')+btn('adminsubtract','Списать','soft')+'</div>'+btn('adminclear','Обнулить баланс','soft'))+
  panel(heading('Выдать подарок')+'<label for="admin-model">Модель из каталога</label><input id="admin-filter" placeholder="Поиск по названию" autocomplete="off"><select id="admin-model" aria-label="Модель подарка">'+modelOptions+'</select>'+btn('admingift','Выдать подарок'))+
  panel(heading('Инвентарь · '+Object.keys(p.bag).length)+btn('adminclearall','Удалить все подарки','soft',!Object.keys(p.bag).length)+(items||hint('Подарков нет'))):hint('Введите ID пользователя, который уже открыл Mini App.'))+'</div>'
 }
 async function runAdmin(a,arg){
  if(!isAdmin)throw Error('Нет доступа')
+ if(a==='admintab'){
+  if(!['users','individual','global'].includes(arg))return
+  adminTab=arg
+  if(arg==='global')adminGlobal=(await adminRequest('rtp_global_get')).globalRtp
+  if(page==='admin')render()
+  return
+ }
+ if(a==='adminloadglobal'){
+  adminGlobal=(await adminRequest('rtp_global_get')).globalRtp
+  if(page==='admin')render()
+  return
+ }
+ if(a==='adminrtp'){
+  const [kind,mode]=arg.split('-')
+  if(!['cases','upgrades'].includes(kind)||!Object.hasOwn(rtpLabels,mode))return
+  const label=(kind==='cases'?'Кейсы':'Апгрейды')+' · '+rtpLabels[mode]
+  if(adminTab==='global'){
+   if(!adminGlobal||mode==='inherit')return
+   if(!window.confirm('Изменить общий режим: '+label+'?'))return
+   adminGlobal=(await adminRequest('rtp_global_set',{kind,mode,previous:adminGlobal[kind]})).globalRtp
+  }else if(adminTab==='individual'&&adminPlayer){
+   if(!window.confirm('Изменить режим для '+adminPlayer.telegramId+': '+label+'?'))return
+   adminPlayer=await adminRequest('rtp_individual',{kind,mode})
+  }else return
+  await request('state')
+  if(page==='admin'){render();toast('Режим сохранён')}
+  return
+ }
  if(a==='adminfind'){
   adminId=$('#admin-id').value.trim()
   adminPlayer=null
@@ -446,7 +508,7 @@ async function runAdmin(a,arg){
   throw e
  }
 }
-document.head.insertAdjacentHTML('beforeend','<style>.admin-panel .bonus-card{padding:16px;display:grid;gap:12px}.admin-panel .bonus-card h3{margin:0}.admin-panel label,.admin-panel small{font-size:12px;color:#9aa4c8;display:block}.admin-panel input,.admin-panel select{width:100%;min-width:0;background:#0b0d1c;border:1px solid #ffffff24;border-radius:10px;padding:12px;color:#f7f9ff;font:inherit;font-size:14px}.admin-panel .btn{width:100%;margin:0}.admin-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.admin-balance{font-size:24px;font-weight:700}.admin-target{display:grid;gap:4px;padding-bottom:10px;border-bottom:1px solid #ffffff15}.admin-item{display:flex;align-items:center;gap:8px;border-top:1px solid #ffffff15;padding-top:10px}.admin-item img{width:46px;height:46px;object-fit:contain;flex:none}.admin-item div{min-width:0;flex:1;overflow-wrap:anywhere;font-size:12px}.admin-item .btn{width:auto;flex:none;font-size:11px;padding:8px}.admin-panel .hint{margin:0}</style>')
+document.head.insertAdjacentHTML('beforeend','<style>.admin-panel .bonus-card{padding:16px;display:grid;gap:12px}.admin-panel .bonus-card h3{margin:0}.admin-panel label,.admin-panel small{font-size:12px;color:#9aa4c8;display:block}.admin-panel input,.admin-panel select{width:100%;min-width:0;background:#0b0d1c;border:1px solid #ffffff24;border-radius:10px;padding:12px;color:#f7f9ff;font:inherit;font-size:14px}.admin-panel .btn{width:100%;margin:0}.admin-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.admin-balance{font-size:24px;font-weight:700}.admin-target{display:grid;gap:4px;padding-bottom:10px;border-bottom:1px solid #ffffff15}.admin-item{display:flex;align-items:center;gap:8px;border-top:1px solid #ffffff15;padding-top:10px}.admin-item img{width:46px;height:46px;object-fit:contain;flex:none}.admin-item div{min-width:0;flex:1;overflow-wrap:anywhere;font-size:12px}.admin-item .btn{width:auto;flex:none;font-size:11px;padding:8px}.admin-panel .hint{margin:0}.admin-tabs{display:grid;grid-template-columns:1fr;gap:7px;margin-bottom:12px}.rtp-notice{margin:10px 0;padding:9px 12px;border:1px solid #ffffff18;border-radius:12px;background:#111428}.rtp-notice .hint{margin:3px 0;font-size:12px}.rtp-odds{font-size:11px;color:#aab8d9;text-align:center}</style>')
 document.addEventListener('input',e=>{
  if(e.target.id!=='admin-filter')return
  const q=e.target.value.trim().toLocaleLowerCase()
@@ -587,7 +649,7 @@ async function run(action){
   if(topupRemaining())throw Error('Следующее пополнение через '+topupTime())
   creditPayload={amount}
  }
- const payload=op==='credit'?creditPayload:op==='open'?{n,key:c.key}:a==='play'?{ids:selected,target,...(op==='upgrade'?{chanceBp:+$('.rring').dataset.bp}:{})}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
+ const payload=op==='credit'?creditPayload:op==='open'?{n,key:c.key,rtpMode:rtp.cases}:a==='play'?{ids:selected,target,...(op==='upgrade'?{chanceBp:+$('.rring').dataset.bp,rtpMode:rtp.upgrades}:{})}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
  if(op==='upgrade'||op==='open'){
   const control=op==='upgrade'?$('.rplay button'):$('.rctrl [data-act="'+a+'"]')
   if(control){control.disabled=true;control.setAttribute('aria-busy','true');control.innerHTML='<i class="rwait" aria-label="Загрузка"></i>'}
@@ -642,7 +704,7 @@ async function syncLive(){
  syncPending=true
  const rev=S.rev
  try{
-  const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op:'sync'}),signal:AbortSignal.timeout(8000)})
+  const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op:'sync',knownCaseMode:rtp.cases}),signal:AbortSignal.timeout(8000)})
   if(!response.ok)return
   const r=await response.json()
   updateLiveFeed(r.live)
@@ -650,7 +712,10 @@ async function syncLive(){
   if(busy||S.rev!==rev||r.state.rev<rev)return
   if(Number.isFinite(r.serverTime))serverOffset=r.serverTime-Math.floor(Date.now()/1000)
   isAdmin=r.isAdmin===true;$('#admin-link').hidden=!isAdmin
-  if(r.state.rev===rev)return
+  const modeChanged=r.rtp&&(r.rtp.cases!==rtp.cases||r.rtp.upgrades!==rtp.upgrades)
+  if(r.rtp)rtp=r.rtp
+  if(r.caseOdds)caseOdds=r.caseOdds
+  if(r.state.rev===rev&&!modeChanged)return
   const bagChanged=JSON.stringify(S.bag)!==JSON.stringify(r.state.bag)
   S=r.state;today=r.today;username=r.name
   all('.top .amount,.drawer .amount').forEach(el=>el.textContent=fmt(S.balance))

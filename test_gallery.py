@@ -25,12 +25,23 @@ with tempfile.TemporaryDirectory() as d:
     t.wait_for_timeout(450)
     t.screenshot(path='screens/'+k+'.png')
    ev("c=C.find(x=>x.key==='BLACKANDWHITE');navigate('case')")
-   ev("document.querySelector('.contents').scrollIntoView();window.scrollBy(0,-135)")
-   t.wait_for_function("all('#view .tile .photo img').slice(0,9).every(i=>i.naturalWidth)")
+   ev("document.querySelector('.rhead').scrollIntoView();window.scrollBy(0,-135)")
+   t.wait_for_function("all('#view .ritem .photo img').slice(0,9).every(i=>i.naturalWidth)")
    shot('case-gifts')
    assert ev("G.filter(x=>x.picture).length===new Set(G.filter(x=>x.picture).map(x=>x.picture)).size")
    ev("c=C.find(x=>x.key==='RABOTYAGIN');navigate('case')")
-   assert t.locator('.grid .textgift').count()==1
+   assert t.locator('.rgrid .textgift').count()==1
+   count=ev('''async()=>{
+    const models=G.filter(x=>x.picture)
+    for(let i=0;i<models.length;i+=6)await Promise.all(models.slice(i,i+6).map(async g=>{
+     const image=new Image()
+     image.src='media/'+g.picture
+     await image.decode()
+     if(image.naturalWidth<512)throw Error(g.name)
+    }))
+    return models.length
+   }''')
+   print('Decoded',count)
    assert not errors,errors[:5]
    b.close();print('Gallery and non-Telegram prize OK')
  finally:p.terminate();p.wait()

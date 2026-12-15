@@ -81,48 +81,73 @@ function feed(i=Math.floor(Math.random()*G.length)){
 }
 function closeDrawer(){drawer.hidden=true;document.body.classList.remove('drawer-open');$('#open-menu').setAttribute('aria-expanded','false')}
 function navigate(p,back=false){
+ prizes=[];limit=20;$('#msg').hidden=true
  if(page==='cases')scroll=window.scrollY
  closeDrawer();dialog.close();selected=[];shelf='bag';target=-1;n=1;page=p
  if(p!=='case'&&!titles[p])page='cases'
  if(!back)history.pushState({page,key:c?.key},'')
  render();window.scrollTo(0,page==='cases'?scroll:0)
 }
-function caseName(c){return c.key==='BLACKANDWHITE'?'BLACK and WHITE':c.name}
-function balanceState(){
- if(page!=='case')return
- const low=S.balance<c.cost*n
- for(const button of all('.commands .open-case,.commands .instant'))button.disabled=low
- $('.commands').classList.toggle('low',low)
+function caseName(c){return c.key==='RABOTYAGIN'?'Rabotyagin':c.key==='BLACKANDWHITE'?'BLACK and WHITE':c.name}
+let prizes=[],limit=20
+const rb=(act,label,cl='',off=false)=>'<button type="button" class="rb '+cl+'" data-act="'+act+'" '+(off?'disabled':'')+'>'+label+'</button>'
+const badge=v=>'<span class="rcash">'+coin+fmt(v).replace(/,00$/,'')+'</span>'
+const sumOf=ks=>ks.reduce((s,k)=>s+G[S.bag[k]].value,0)
+const figure=i=>'<span class="rart" style="--art:'+(G[i].picture?'url(media/'+G[i].picture+')':'none')+'">'+pic(i)+'</span>'
+const card=(i,act,extra='',on=false)=>'<div class="ritem '+(on?'rchosen':'')+'" data-index="'+i+'"><button class="rmain" data-act="'+act+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>'+extra+'</div>'
+const cards=items=>'<div class="rgrid">'+items.join('')+'</div>'
+function inventory(){
+ const ks=keys()
+ return '<section class="rinv"><div class="rrow">Инвентарь <small>'+ks.length+'</small>'+rb('sellall','Продать все','',!ks.length)+'</div>'+
+ (ks.length?cards(ks.map(k=>card(S.bag[k],'item:'+k,rb('sell:'+k,'Продать')+rb('withdraw','Вывести','ry')))):empty())+
+ '<details><summary>Фильтры</summary>'+filters()+'</details><div id="none" hidden>Ничего не найдено</div></section>'
+}
+function reveal(){
+ const count=prizes.length
+ return '<div class="rwin"><strong>Поздравляем'+(count>1?', всё ваше':'')+'!</strong><div>Стоимость: '+badge(sumOf(prizes))+'</div><div class="rwon" data-size="'+count+'">'+prizes.map((k,j)=>{
+  const i=S.bag[k],g=G[i]
+  return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+fmt(g.value)+'</b>','rsell')+'</div>'
+ }).join('')+'</div></div>'
 }
 function casePage(){
- const groups=tiers.map((t,r)=>c.pool.filter(i=>G[i].rarity===r).length)
- const min=c.pool.find(i=>G[i].value>0)??c.pool[0],max=c.pool.at(-1)
- const samples=c.pool.filter(i=>G[i].type==='GIFT')
- const cloudPool=samples.length?samples:c.pool
- const images=cloudPool.filter(i=>G[i].picture)
- const reference=[['Loot Bag','Magic Potion','Signet Ring','Light Sword','Witch Hat'],['Signet Ring','Bow Tie','Electric Skull','Jester Hat','Pet Snake'],['Light Sword','Bow Tie','Mad Pumpkin','Witch Hat','Loot Bag']]
- const clouds=[0,1,2].map((r)=>{
-  let icons=Array.from({length:7},(_,k)=>{
-   let i=cloudPool[(k*3+r*5)%cloudPool.length]
-   if(c.key==='BLACKANDWHITE')i=c.pool.find(g=>G[g].collection===reference[r][k%5])??i
-   if(images.length&&!G[i].picture)i=images[(r+k/3)%images.length]
-   if(!G[i].picture&&!G[i].media)return '<i class="unpictured" aria-hidden="true"></i>'
-   return '<i style="--turn:'+((k*23+r*11)%23-11)+'deg">'+pic(i)+'</i>'
-  }).join('')
-  return '<div class="drift">'+icons+icons+'</div>'
- }).join('')
- const meter=groups.map((count,r)=>count?'<span style="flex:'+count+';background:'+palette[r]+'"></span>':'').join('')
- const labels=groups.map((count,r)=>count?'<span style="--tone:'+palette[r]+'">'+tiers[r]+' <b>'+count+'</b></span>':'').join('')
- return '<article class="case-panel" style="--caseTone:'+(c.key==='BLACKANDWHITE'?'#d7dbe6':c.color)+'">'+
- '<div class="hero"><div class="drifts" aria-hidden="true">'+clouds+'</div><div class="floor"></div><img class="cover" data-key="'+c.key+'" src="assets/'+c.key+'.webp" alt="'+c.name+'"><div id="reels" hidden></div>'+
- '<div class="case-stats"><span>Предметов</span><strong>'+c.count+'</strong><i></i><span>Призы</span><strong>'+coin+amount(G[min].value)+' – '+amount(G[max].value)+'</strong></div></div>'+
- '<div class="commands">'+btn('open','Открыть '+(c.cost?priceTag(c.cost*n):'<span class="cash">Бесплатно</span>'),'open-case')+
- btn('instant','Быстрое открытие','instant')+
- '<div class="quantities">'+[1,2,3,4,5].map(x=>btn('qty:'+x,'×'+x,'number '+(n===x?'sel':''))).join('')+'</div></div></article>'+
- '<div class="heading contents"><h2>Содержимое</h2><span class="count">'+c.count+'</span><span class="line"></span></div>'+
- '<div class="rarity"><div>Состав по редкости</div><div class="scale">'+meter+'</div><div class="legend">'+labels+'</div></div>'+
- grid(c.pool.map(i=>tile(i,'info:'+i)).reverse())
+ prizes=prizes.filter(k=>k in S.bag)
+ const low=S.balance<c.cost*n
+ return '<article class="rcase"><div class="rhero" style="--glow:'+c.color+'">'+(prizes.length?reveal():'<img class="cover" data-key="'+c.key+'" src="assets/'+c.key+'.webp" alt="'+c.name+'">')+'</div>'+
+ '<div class="rctrl">'+(prizes.length?rb('again','Открыть ещё')+rb('sell:'+prizes.join(','),'Продать все','ry'):
+ rb('open','Открыть'+(n>1?' ×'+n:'')+' '+(c.cost?badge(c.cost*n):'бесплатно'),'',low)+rb('instant','Быстрое открытие','ry',low))+
+ '<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div></div></article>'+
+ '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].reverse().map(i=>card(i,'info:'+i)))
 }
+const pause=ms=>new Promise(r=>setTimeout(r,ms))
+// Vertical tracks. Position expressed in pitches remaining before the centreline.
+async function spin(ids,fast=false){
+ const hero=$('.rhero'),scale=matchMedia('(prefers-reduced-motion: reduce)').matches ? .06 : (fast||S.fast ? .24 : 1)
+ all('.rctrl button').forEach(el=>el.disabled=true)
+ const lanes=ids.map((k,j)=>{
+  const lane=document.createElement('div')
+  lane.className='rlane'
+  const pool=c.pool.filter(i=>G[i].picture)
+  if(!pool.length)pool.push(...c.pool)
+  lane.innerHTML='<div class="rbelt">'+Array.from({length:23},(_,p)=>'<div class="rcell">'+pic(p===20?S.bag[k]:pool[(p+7*j)%pool.length])+'</div>').join('')+'</div><i></i>'
+  return lane
+ })
+ const rotor=document.createElement('div')
+ rotor.className='rspin'
+ rotor.append(...lanes)
+ hero.replaceChildren(rotor)
+ rotor.querySelectorAll('img').forEach(im=>im.loading='eager')
+ const curve=[[0,19],[.06,16.3],[.17,11.8],[.29,8],[.42,5],[.55,2.85],[.67,1.32],[.75,.58],[.82,.26],[.89,.09],[.96,.012],[1,0]]
+ await Promise.all(lanes.map(async(lane,j)=>{
+  const belt=lane.firstChild
+  const winner=belt.children[20]
+   const motion=belt.animate(curve.map(([offset,left])=>({offset,transform:'translate3d(0,'+((left-20)*100)+'%,0)'})),{duration:(3450+j*380)*scale,fill:'forwards'})
+  await motion.finished
+  winner.classList.add('rstop')
+  lane.classList.add('rland')
+ }))
+ await pause(58*scale)
+}
+
 function friends(){
  const el=$('#bonus-page .bonus-card').cloneNode(true)
  el.querySelector('.stats-grid b').textContent=S.friends
@@ -166,7 +191,7 @@ function listing(mode){
  return '<div class="shelf">'+filters()+grid(rows)+'<p id="none" '+(rows.length?'hidden':'')+'>Подходящих предметов нет</p></div>'
 }
 function filterItems(){
- const box=$('.filters')?.parentNode.querySelector('.grid')
+ const box=$('.rstock .rgrid,.rinv .rgrid')||$('.filters')?.parentNode.querySelector('.grid')
  if(!box)return
  const q=$('#search').value.toLowerCase().trim(),r=$('#tier').value,sort=$('#sort').value
  const list=[...box.children]
@@ -187,8 +212,7 @@ function filterItems(){
 function profile(){
  const k=keys()
  return '<section class="identity"><div class="portrait"></div><h2 class="uname"></h2>'+money(S.balance)+'<div class="figures">'+[[S.opens,'Открытия'],[S.upgrades||0,'Апгрейды'],[S.points,'Очки']].map(([v,t])=>'<div><strong>'+v+'</strong>'+t+'</div>').join('')+'</div></section>'+
- '<div class="bar"><h3>Инвентарь <span>'+k.length+'</span></h3>'+btn('go:inventory','Все ›','chip')+'</div>'+
- (k.length?grid(k.slice(0,3).map(u=>tile(S.bag[u],'item:'+u))):empty())+
+ inventory()+go('inventory','Все подарки')+
  '<div class="actions">'+['history','catalog','bonus','leader'].map(p=>go(p)).join('')+'</div>'+quick()
 }
 function giftMenu(k){
@@ -197,46 +221,47 @@ function giftMenu(k){
  btn('use:'+k,'В апгрейд')+btn('combine:'+k,'В крафт','violet')+btn('sell:'+k,'Продать за '+money(g.value),'soft'))
 }
 function choose(k){
- selected=[k]
- const v=G[S.bag[k]].value
- const photos=G.some(g=>g.picture&&g.value>v)
- target=G.reduce((best,g,i)=>g.value>v&&(!photos||g.picture)&&(best<0||Math.abs(g.value-v*2)<Math.abs(G[best].value-v*2))?i:best,-1)
- shelf='target'
+ selected=[k];if(target<0||G[target].value<=G[S.bag[k]].value)target=-1;shelf='bag';limit=20
+}
+function desired(){
+ const v=G[S.bag[selected[0]]]?.value||0
+ const list=G.map((_,i)=>i).filter(i=>G[i].value>v&&G[i].picture).sort((a,b)=>G[a].value-G[b].value)
+ const pivot=list.findIndex(i=>G[i].value>=v*1.3)
+ return pivot>0?list.slice(pivot).concat(list.slice(0,pivot)):list
 }
 function upgrade(){
- const left=selected.length?S.bag[selected[0]]:-1
- const valid=left>=0&&target>=0&&G[target].value>G[left].value
- const ratio=valid?Math.max(1,Math.min(99,Math.round(100*G[left].value/G[target].value))):0
- const slot=(i,t,where)=>'<button data-act="shelf:'+where+'" class="slot '+where+'">'+(i<0?'<b>+</b><small>'+t+'</small>':pic(i)+'<strong>'+G[i].name+'</strong>'+money(G[i].value))+'</button>'
- const gauge='<div class="dial" style="--pct:'+ratio+'%;--glow:'+(ratio>=50?'#3ccaff':ratio>=30?'#ffcd66':'#ff557e')+'"><div class="ticks"></div><div class="needle"><i></i></div><strong>'+ratio+'<small>%</small></strong><em>От цены</em></div>'
- const both=wide.matches
- const inventory=()=>keys().length?'<div class="stock">'+grid(keys().map(k=>tile(S.bag[k],'pick:'+k,'',selected.includes(k))))+'</div>':empty()
- const picker=both?'<div class="pair"><section>'+heading('Инвентарь · '+keys().length)+inventory()+'</section><section>'+heading('Желаемый подарок')+listing('target')+'</section></div>':null
- return '<div class="stage exchange">'+slot(left,'Ваш подарок','bag')+gauge+slot(valid?target:-1,'Цель','target')+'</div>'+
- '<div class="upgrade-actions">'+btn('play','Апгрейд','blue',!valid)+btn('fast','ϟ','quick '+(S.fast?'on':''))+'</div>'+
- hint(valid?'Отношение цен · тестовый исход задан заранее':left<0?'Выберите подарок из инвентаря':'Нужна более дорогая цель')+
- (valid?'<div class="stepper">'+btn('step:-1','−','chip')+'<span>Цена цели '+money(G[target].value)+'</span>'+btn('step:1','+','chip')+'</div>':'')+
- (picker??('<div class="segments">'+btn('shelf:bag','Инвентарь · '+keys().length,shelf==='bag'?'current':'')+btn('shelf:target','Цель',shelf==='target'?'current':'')+'</div>'+
- (shelf==='bag'&&!keys().length?empty():listing(shelf))))
+ const src=S.bag[selected[0]],v=G[src]?.value||0
+ const pct=target>=0&&src!=null?Math.max(1,Math.round(v*95/G[target].value)):0
+ const left=shelf==='bag',list=left?keys():desired()
+ const slot=(i,which)=>'<div class="rslot '+(G[i]?'rfilled':'')+'">'+
+ (G[i]?rb('clear:'+which,'×','rclear')+'<button data-act="slot:'+which+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>':
+ '<button data-act="slot:'+which+'"><b>+</b>Выберите подарок<br>из инвентаря'+(which==='target'?'<br>сервиса':'')+'</button>')+'</div>'
+ const tag=left?'Ваш инвентарь':'Желаемый подарок'
+ return '<section class="rmachine"><div class="rring" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle"></div><div class="rlabel">'+pct+'<small>%</small><span>ШАНС</span></div></div>'+
+ '<div class="rplay">'+rb('play','Начать апгрейд','',src==null||target<0)+rb('fast','<svg width="20" height="20" viewBox="0 0 20 20" aria-label="Быстрая анимация"><path fill="currentColor" d="M7 1h8l-3 7h5L7 20l1-9H3z"/></svg>',S.fast?'ry':'rdim')+'</div></section>'+
+ '<div class="rslots">'+slot(src,'bag')+slot(target,'target')+'</div>'+
+ '<div class="rtabs">'+['bag','target'].map((k,j)=>rb('shelf:'+k,j?'Желаемый подарок':'Ваш инвентарь',shelf===k?'ractive':'rdim')).join('')+'</div>'+
+ '<section class="rstock"><div class="rrow">'+tag+'<small>'+Math.min(limit,list.length)+'</small></div>'+
+ (left?'':'<div class="rmults">'+[2,3,5].map(x=>rb('factor:'+x,'×'+x,'rdim',!v)).join('')+rb('factor:mix','<svg width="17" height="17" viewBox="0 0 20 20"><path stroke="currentColor" fill="none" stroke-width="1.8" d="M2 5h3l10 10h3m-4-4 4 4-4 4M2 15h3L15 5h3m-4-4 4 4-4 4"/></svg>','rdim',!v)+'</div>')+
+ (list.length?cards(list.slice(0,limit).map(k=>card(left?S.bag[k]:k,(left?'pick:':'target:')+k,'',left?selected.includes(k):target===k))):left?empty():hint('Нет подарков дороже выбранного'))+
+ (list.length>limit?rb('more','Показать ещё','rdim'):'')+
+ '<details><summary>Фильтры</summary>'+filters()+'</details><div id="none" hidden>Ничего не найдено</div></section>'
 }
 async function rotateUpgrade(win){
- window.scrollTo(0,0)
- const dial=$('.dial')
- all('.slot,.upgrade-actions .btn,.stepper button').forEach(el=>el.disabled=true)
- dial.closest('.exchange').classList.add('rolling')
- $('.upgrade-actions .blue').disabled=true
- const fraction=parseFloat(dial.style.getPropertyValue('--pct'))/100
- const deg=360*(4+fraction/2+(win?0:.5))
- await $('.needle').animate([
-  {transform:'rotate(0deg)',offset:0,easing:'cubic-bezier(.45,0,.7,.5)'},
-  {transform:'rotate('+deg*.20+'deg)',offset:.21,easing:'cubic-bezier(.23,.66,.29,1)'},
-  {transform:'rotate('+deg+'deg)',offset:1}
- ],{duration:reduced()?370:3550,fill:'forwards'}).finished
- dial.classList.add(win?'hit':'miss')
- dial.querySelector('strong').innerHTML=pic(target)
- dial.querySelector('em').textContent=win?'Успех':'Неудача'
- await new Promise(r=>setTimeout(r,reduced()?200:950))
+ const ring=$('.rring'),play=$('.rplay button'),sweep=+ring.dataset.pct*3.6
+ const end=win?sweep*.65:sweep+(360-sweep)*.67
+ const fast=S.fast,ms=matchMedia('(prefers-reduced-motion: reduce)').matches?120:fast?950:1850
+ play.disabled=true;play.textContent='Крутим...'
+ $('.rlabel span').textContent='КРУТИМ...'
+ const motion=fast?[[0,0],[.045,.21],[.09,.405],[.14,.656],[.18,.75],[.22,.84],[.31,.926],[.44,.975],[.7,.997],[1,1]]:[[0,0],[.05,.24],[.14,.59],[.2,.81],[.3,.945],[.47,.997],[1,1]]
+ await $('.rneedle').animate(motion.map(([offset,v])=>({offset,transform:'rotate('+(v*(end+(fast?0:720)))+'deg)'})),{duration:ms,fill:'forwards'}).finished
+ ring.classList.add(win?'rok':'rfail')
+ play.textContent=win?'Апгрейд успешно выполнен':'Не повезло'
+ $('.rlabel').innerHTML=win?'<b>✓</b>Апгрейд успешно<br>выполнен':'<b>×</b>Неудача,<br>попробуйте ещё раз'
+ $('.rslot').classList.remove('rfilled');$('.rslot').innerHTML='<button><b>+</b>Выберите подарок<br>из инвентаря</button>'
+ await pause(1550)
 }
+
 function game(){
  if(page==='upgrade')return upgrade()
  if(!keys().length)return empty()
@@ -250,7 +275,7 @@ function body(){
  switch(page){
  case 'case':return casePage()
  case 'profile':return profile()
- case 'inventory':return keys().length?'<div class="bar"><strong>'+keys().length+' шт.</strong>'+money(keys().reduce((a,k)=>a+G[S.bag[k]].value,0))+'</div>'+listing('inventory'):empty()
+ case 'inventory':return inventory()
  case 'catalog':return credits+listing('catalog')
  case 'history':return S.log.length?S.log.map(([t,x,v])=>'<div class="entry"><div>'+x+'<small>'+new Date(t*1000).toLocaleString('ru')+'</small></div><b>'+(v>0?'+':'')+fmt(v)+'</b></div>').join(''):hint('Операций пока нет')
  case 'bonus':return panel(heading('Ежедневный бонус')+hint('Обновляется в 00:00 UTC')+btn('daily',S.day===today?'Уже получен':'Получить '+money(500),'blue',S.day===today))+go('friends')+go('promo')+go('tasks')
@@ -262,69 +287,17 @@ function body(){
  }
 }
 function render(){
+ document.body.classList.toggle('recorded',['case','upgrade','inventory'].includes(page))
  view.dataset.page=page;view.classList.toggle('detail',page==='case');home.hidden=page!=='cases';view.hidden=!home.hidden
  all('.tab').forEach((el,i)=>el.classList.toggle('active',tabs[i]===page||i===0&&page==='case'))
  if(!home.hidden){view.replaceChildren();return}
  view.innerHTML='<div class="title"><button data-act="back" aria-label="Назад">‹</button><h2>'+(page==='case'?caseName(c):titles[page])+'</h2></div>'+body()
- if($('.pair .stock')&&shelf==='bag'){
-  $('.pair .shelf').className='targets'
-  $('.pair .stock').classList.add('shelf')
- }
+ 
  all('.uname').forEach(el=>el.textContent=username)
  if($('.portrait'))$('.portrait').textContent=username.slice(0,1).toUpperCase()
- balanceState()
+
 }
 const reduced=()=>S.fast||matchMedia('(prefers-reduced-motion: reduce)').matches
-async function spin(ids,fast=false){
- const short=fast||matchMedia('(prefers-reduced-motion: reduce)').matches,reels=$('#reels'),hero=reels?.parentNode
- if(!reels)return
- window.scrollTo(0,0)
- const vertical=ids.length>=3, stop=short?9:32
- all('.commands button').forEach(el=>el.disabled=true)
- if(!short)await $('.cover').animate([{opacity:1},{opacity:0,transform:'scale(.86)',filter:'blur(5px)'}],{duration:195}).finished
- $('.cover').hidden=true
- hero.classList.add('spinning')
- reels.hidden=false
- reels.className=(vertical?'columns':'rows')+(short?' quickspin':'')
- reels.style.setProperty('--lanes',ids.length)
- reels.style.setProperty('--size',(vertical?Math.floor((hero.clientWidth-6*(ids.length+1))/ids.length):Math.floor(hero.clientWidth*.20))+'px')
- const rows=ids.map((k,j)=>{
-  let row=document.createElement('div')
-  row.className='track'
-  row.innerHTML=Array.from({length:stop+6},(_,ix)=>{
-   const i=ix===stop?S.bag[k]:c.pool[(ix*7+j+Math.floor(ix/3))%c.pool.length]
-   return '<div class="cell" style="--rim:'+palette[G[i].rarity]+'">'+pic(i)+'</div>'
-  }).join('')
-  reels.append(row)
-  return row
- })
- const size=vertical?'offsetHeight':'offsetWidth'
- const translate=d=>(vertical?'translateY(':'translateX(')+(-d)+'px)'
- const center=el=>{
-  const r=el.getBoundingClientRect()
-  return vertical?r.y+r.height/2:r.x+r.width/2
- }
- const distance=row=>center(row.children[stop].firstElementChild)-center(reels)
- const ends=rows.map(distance)
- const marker=document.createElement('span')
- marker.className='marker'
- reels.append(marker)
- await Promise.all(rows.map(async(row,j)=>{
-  const d=ends[j],extra=short?0:row.children[stop][size]*.055
-  const frames=[
-   {transform:translate(0),offset:0,easing:'cubic-bezier(.45,0,.7,.42)'},
-   {transform:translate(.19*d),offset:.18,easing:'cubic-bezier(.24,.81,.39,1)'},
-   {transform:translate(d+extra),offset:.93,easing:'ease-in-out'},
-   {transform:translate(d),offset:1}]
-  const anim=row.animate(frames,{duration:short?520+j*28:3730+j*135,fill:'forwards'})
-  await anim.finished
-  row.style.transform=translate(d+distance(row))
-  anim.cancel()
-  row.children[stop].firstElementChild.classList.add('landed')
-  row.classList.add('settled')
- }))
- await new Promise(resolve=>setTimeout(resolve,short?115:465))
-}
 function result(ids,fromBag=false){
  const v=ids.reduce((a,k)=>a+G[S.bag[k]].value,0)
  const repeat=page==='case'?btn('repeat','Ещё раз '+priceTag(c.cost*n),'blue',S.balance<c.cost*n):''
@@ -346,7 +319,17 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape')closeDrawer()
  if(e.key==='Enter'&&e.target.matches('[role=button]:not(button)'))e.target.click()
 })
-document.addEventListener('input',e=>{if(e.target.closest('.filters'))filterItems()})
+document.addEventListener('input',e=>{
+ if(!e.target.closest('.filters'))return
+ if($('.rstock')&&limit<G.length+keys().length){
+  limit=G.length+keys().length
+  const holder=document.createElement('div')
+  holder.innerHTML=upgrade()
+  if($('.rstock .rgrid'))$('.rstock .rgrid').replaceWith(holder.querySelector('.rgrid'))
+  $('.rstock [data-act="more"]')?.remove()
+ }
+ filterItems()
+})
 let deferred
 window.addEventListener('popstate',e=>{
  const state=e.state||{page:'cases'}
@@ -371,48 +354,55 @@ async function run(action){
  case 'item':return giftMenu(arg)
  case 'use':navigate('upgrade');choose(arg);return render()
  case 'combine':navigate('craft');selected=[arg];return render()
- case 'shelf':{
-  shelf=arg
-  if(!$('.pair'))return render()
-  const lane=$(arg==='bag'?'.pair section:first-child':'.pair section:last-child')
-  lane.scrollIntoView({block:'center',behavior:reduced()?'instant':'smooth'})
-  lane.animate([{boxShadow:'0 0 0 2px #4ccaff'},{boxShadow:'0 0 0 0 transparent'}],{duration:700})
+ case 'withdraw':return toast('Вывод недоступен в независимом демо')
+ case 'sellall':return modal('<h2>Продать все подарки?</h2>'+badge(sumOf(keys()))+btn('allconfirmed','Продать все')+btn('close','Отмена','soft'))
+ case 'allconfirmed':
+  for(const slice=keys();slice.length;)await request('sell',{ids:slice.splice(0,100)})
+  dialog.close();return render()
+ case 'again':if(S.balance<c.cost*n)return toast('Недостаточно виртуальных GRAM');prizes=[];render();return run('open')
+ case 'qty':prizes=[];n=+arg;return render()
+ case 'more':limit+=20;return render()
+ case 'clear':
+  if(arg==='bag'){selected=[];target=-1}else target=-1
+  shelf=arg;return render()
+ case 'slot':
+ case 'shelf':
+  shelf=arg;limit=20;render()
+  if(a==='slot')$('.rtabs').scrollIntoView({block:'center',behavior:'smooth'})
   return
- }
- case 'qty':
-  n=+arg
-  all('.quantities button').forEach((el,i)=>el.classList.toggle('sel',i+1===n))
-  if(c.cost)$('.open-case').innerHTML='Открыть '+priceTag(c.cost*n)
-  balanceState();return
  case 'pick':
-  if(selected.includes(arg))selected=selected.filter(k=>k!==arg)
-  else if(page==='upgrade'){choose(arg);window.scrollTo(0,0)}
+  if(selected.includes(arg)){selected=selected.filter(k=>k!==arg);target=-1}
+  else if(page==='upgrade')choose(arg)
   else if(selected.length<3)selected.push(arg)
   else return toast('Уже выбрано три подарка')
   render();if(selected.length===3)window.scrollTo(0,0);return
- case 'step':{
-  const price=G[target].value,dir=+arg
-  const next=G.map((g,i)=>i).filter(i=>G[i].value>G[S.bag[selected[0]]].value&&(G[i].value-price)*dir>0).sort((a,b)=>dir*(G[a].value-G[b].value))[0]
-  if(next!==undefined){target=next;render()}
+ case 'factor':{
+  const list=desired(),v=G[S.bag[selected[0]]].value
+  if(!list.length)return
+  target=arg==='mix'?list[(list.indexOf(target)+7)%list.length]:list.reduce((i,j)=>Math.abs(G[i].value-v*arg)<Math.abs(G[j].value-v*arg)?i:j)
+  render();return window.scrollTo({top:0,behavior:'smooth'})
+ }
+ case 'target':
+  target=+arg;render()
+  if(selected.length)window.scrollTo({top:0,behavior:'smooth'})
+  else {shelf='bag';render();toast('Выберите подарок из инвентаря')}
   return
  }
- case 'target':target=+arg;render();window.scrollTo(0,0);return
- }
+
  const op=a==='play'?page:a==='instant'?'open':a
  const remaining=a==='sell'&&dialog.open&&$('.prizes')?all('.prizes .sell-one').map(el=>el.dataset.act.split(':')[1]).filter(k=>!arg.split(',').includes(k)):[]
  const payload=op==='open'?{n,key:c.key}:a==='play'?{ids:selected,target}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
  const ids=await request(op,payload)
  dialog.close()
  if(op==='fast'){render();return}
- if(op==='open')await spin(ids,a==='instant')
+ if(op==='open'){
+  await spin(ids,a==='instant')
+  prizes=ids;feed(S.bag[ids[0]]);render();return
+ }
  if(op==='upgrade'){
-  const win=ids.length>0
-  await rotateUpgrade(win)
-  if(win)feed(S.bag[ids[0]])
-  $('.upgrade-actions').outerHTML='<div class="outcome" role="status"><strong class="'+(win?'success':'failure')+'">'+(win?'Успешный апгрейд':'Апгрейд не удался')+'</strong><span>'+(win?G[target].name:'Исходный подарок сохранён')+'</span>'+btn('close',win?'Забрать':'Продолжить')+'</div>'
-  while($('.outcome').nextElementSibling)$('.outcome').nextElementSibling.remove()
-  $('.outcome button').focus({preventScroll:true})
-  return
+  await rotateUpgrade(ids.length>0)
+  if(ids.length)feed(S.bag[ids[0]])
+  selected=[];shelf='bag';target=-1;limit=20;render();return
  }
  if(op==='craft'&&!reduced())await $('.stage').animate([{transform:'scale(1)'},{transform:'scale(.84)',filter:'brightness(2)'},{transform:'scale(1)'}],{duration:680}).finished
  selected=[];shelf='bag';target=-1;render()

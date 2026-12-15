@@ -137,7 +137,7 @@ async function request(op,extra={}){
  if(r.rtp)rtp=r.rtp
  if(r.caseOdds)caseOdds=r.caseOdds
  if(Number.isFinite(r.topupCooldown))topupCooldown=r.topupCooldown
- updateLiveFeed(r.live)
+ updateLiveFeed(r.live);updateOnline(r.online)
  if(r.cases)for(const card of all('.case[data-case]')){
   const entry=C.find(x=>x.key===card.dataset.case)
   if(entry?.cost)card.querySelector('.price').innerHTML=entry.category==='deposit'?'За пополнение '+coin+fmt(entry.cost):coin+fmt(entry.cost)
@@ -149,6 +149,19 @@ async function request(op,extra={}){
 const palette=['#8292b7','#36b889','#29bfff','#a45dff','#ff9e42']
 
 let liveDay=-1,liveLatest=-1,liveSignature=''
+let lastOnlineUpdate=0
+function updateOnline(count){
+ if(!Number.isSafeInteger(count)||count<0)return
+ lastOnlineUpdate=Date.now()
+ const el=$('#online-count')
+ if(el)el.textContent=count.toLocaleString('ru-RU')
+}
+function checkOnlineFreshness(){
+ if(lastOnlineUpdate&&Date.now()-lastOnlineUpdate>15000){
+  const el=$('#online-count')
+  if(el)el.textContent='—'
+ }
+}
 function updateLiveFeed(snapshot){
  if(!G||!snapshot||!Array.isArray(snapshot.recent))return
  const latest=snapshot.recent[0]?.id||0
@@ -792,7 +805,7 @@ async function syncLive(){
   const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op:'sync',knownCaseMode:rtp.cases}),signal:AbortSignal.timeout(8000)})
   if(!response.ok)return
   const r=await response.json()
-  updateLiveFeed(r.live)
+  updateLiveFeed(r.live);updateOnline(r.online)
   if(Number.isFinite(r.topupCooldown))topupCooldown=r.topupCooldown
   if(busy||S.rev!==rev||r.state.rev<rev)return
   if(Number.isFinite(r.serverTime))serverOffset=r.serverTime-Math.floor(Date.now()/1000)
@@ -840,6 +853,7 @@ async function start(){
  history.replaceState({page:'cases'},'')
  setInterval(syncLive,2000)
  setInterval(updateTopupClock,1000)
+ setInterval(checkOnlineFreshness,1000)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLive()})
  window.addEventListener('focus',syncLive)
  render()

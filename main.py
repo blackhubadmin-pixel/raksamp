@@ -60,6 +60,25 @@ def identify(data):
 def fresh():
     return dict(balance=50000,bag={},log=[],opens=0,sales=0,points=0,claimed=[],day='',friends=0,fast=False,rev=0)
 
+TOPUP_LIMIT=50000  # virtual currency in hundredths
+TOPUP_COOLDOWN=3600
+
+def topup(s,amount,now=None):
+    now=int(time.time()) if now is None else now
+    check(type(amount)==int and 0<amount<=TOPUP_LIMIT,'Пополнение: от 0,01 до 500 виртуальных TON')
+    remaining=max(0,int(s.get('lastTopupAt',0))+TOPUP_COOLDOWN-now)
+    check(not remaining,f'Следующее пополнение через {(remaining+59)//60} мин.')
+    s['balance']+=amount
+    s['lastTopupAt']=now
+    s['maxTopup']=max(s.get('maxTopup',0),amount)
+
+def claim_deposit_case(s,c,n):
+    check(n==1,'Бонусный кейс можно открыть только один раз')
+    claimed=s.setdefault('depositClaims',[])
+    check(c['key'] not in claimed,'Этот кейс уже открыт')
+    check(s.get('maxTopup',0)>=c['cost'],'Сначала пополните виртуальный баланс на требуемую сумму')
+    claimed.append(c['key'])
+
 def draw(case):
     ticket=secrets.randbelow(sum(case['weights']))
     for i,weight in zip(case['pool'],case['weights']):
@@ -95,7 +114,10 @@ def change(s,d):
         c=next((x for x in cases if x['key']==d['key']),None)
         n=d['n']
         check(c and type(n)==int and n in (1,2,3,4,5))
-        check(s['balance']>=n*c['cost'],'Недостаточно виртуальных GRAM')
+        if c['category']=='deposit':
+            claim_deposit_case(s,c,n)
+        else:
+            check(s['balance']>=n*c['cost'],'Недостаточно виртуальных GRAM')
         # Keep the ordered receipt separate from inventory. Only real item IDs can be sold.
         drops={}
         for _ in range(n):
@@ -143,7 +165,7 @@ def change(s,d):
         s['fast']=not s['fast']
         return []
     elif op=='credit':
-        s['balance']+=10000
+        topup(s,d.get('amount'))
         title='Пополнение виртуального баланса'
     elif op=='friend':
         check(s['friends']<3,'Все друзья добавлены')
@@ -180,7 +202,7 @@ async def api(req):
                 db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT data FROM players WHERE uid=?',(uid,)).fetchone()
             s=json.loads(row[0]) if row else fresh()
-            out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat(),isAdmin=is_admin(uid))
+            out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat(),isAdmin=is_admin(uid),serverTime=int(time.time()))
             if d['op']=='state':
                 if uid.startswith('t') and not row:
                     db.execute('INSERT OR IGNORE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
@@ -243,15 +265,20 @@ async def admin_api(req):
                     while k in s['bag']: k=secrets.token_hex(8)
                     s['bag'][k]=i
                     detail={'item':k,'model':i}
+                elif op=='clear_gifts':
+                    detail={'count':len(s['bag'])}
+                    check(detail['count']>0,'Инвентарь уже пуст')
+                    s['bag'].clear()
                 elif op=='remove_gift':
                     k=d.get('item')
                     check(isinstance(k,str) and k in s['bag'],'Подарок не найден')
                     detail={'item':k,'model':s['bag'].pop(k)}
                 else:
                     raise ValueError('Неизвестная операция')
-                labels={'add_balance':'Начисление','subtract_balance':'Списание','clear_balance':'Обнуление баланса','add_gift':'Выдача подарка','remove_gift':'Удаление подарка'}
+                labels={'add_balance':'Начисление','subtract_balance':'Списание','clear_balance':'Обнуление баланса','add_gift':'Выдача подарка','remove_gift':'Удаление подарка','clear_gifts':'Удаление всех подарков'}
                 title='Администратор · '+labels[op]
                 if 'model' in detail: title+=' · '+gifts[detail['model']]['name']
+                if 'count' in detail: title+=' · '+str(detail['count'])
                 s['log']=[[int(time.time()),title,s['balance']-before]]+s['log'][:199]
                 s['rev']+=1
                 s['lastAction']={}

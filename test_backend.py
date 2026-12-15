@@ -42,14 +42,27 @@ class TestDemo(AioHTTPTestCase):
         g=secrets.token_hex(24)
         s=(await post(dict(guest=g,op='state')))['state']
         await post(dict(guest=g,op='open',key='PRINCE',n=5,rev=s['rev']),400)
-        for _ in range(7):
-            s=(await post(dict(guest=g,op='credit',rev=s['rev'])))['state']
+        from unittest.mock import patch
+        self.assertEqual(main.TOPUP_COOLDOWN,10800)
+        self.assertEqual((await post(dict(guest=g,op='sync')))['live']['recent'],[])
+        await post(dict(guest=g,op='credit',amount=50001,rev=s['rev']),400)
+        now=int(time.time())
+        with patch.object(main.time,'time',return_value=now):
+            s=(await post(dict(guest=g,op='credit',amount=50000,rev=s['rev'])))['state']
+            self.assertEqual(s['balance'],100000)
+            await post(dict(guest=g,op='credit',amount=1,rev=s['rev']),400)
+        with patch.object(main.time,'time',return_value=now+10799):
+            await post(dict(guest=g,op='credit',amount=1,rev=s['rev']),400)
+        with patch.object(main.time,'time',return_value=now+10800):
+            s=(await post(dict(guest=g,op='credit',amount=50000,rev=s['rev'])))['state']
         for c in main.cases:
-            d=dict(guest=g,op='open',key=c['key'],n=5,rev=s['rev'])
+            n=1 if c['category']=='deposit' else 5
+            d=dict(guest=g,op='open',key=c['key'],n=n,rev=s['rev'])
             before=s['balance']
             r=await post(d)
             s=r['state']
-            self.assertEqual(len(r['won']),5)
+            self.assertEqual(len(r['won']),n)
+            if c['category']=='deposit': await post(dict(d,rev=s['rev']),400)
             drops=s['lastOpen']['drops']
             self.assertEqual(list(drops),r['won'])
             self.assertTrue(all(i in c['pool'] for i in drops.values()))
@@ -65,14 +78,24 @@ class TestDemo(AioHTTPTestCase):
         op=dict(guest=g,op='open',key='DAILY',n=3,rev=s['rev'],operationId=secrets.token_hex(16))
         with patch.object(main,'draw',side_effect=[1,18,1]):
             one=await post(op)
-            self.assertEqual(await post(op),one)
+            retry=await post(op)
+            self.assertEqual(retry['won'],one['won'])
+            self.assertEqual(retry['state'],one['state'])
+            self.assertEqual(retry['live'],one['live'])
+        shared=(await post(dict(op='sync',auth=auth)))['live']
+        self.assertEqual(shared,one['live'])
+        self.assertEqual([e['model'] for e in shared['recent'][:3]],[1,18,1])
+        self.assertNotIn('uid',shared['recent'][0])
+        self.assertNotIn('name',shared['recent'][0])
         self.assertEqual(one['state']['balance'],s['balance']+2*main.gifts[1]['value'])
         self.assertEqual(len(one['state']['bag']),len(s['bag'])+1)
         s=one['state']
         await post(dict(guest=g,op='sell',ids=one['won'][:1],rev=s['rev']),400)
         sale=dict(guest=g,op='sell',ids=one['won'][1:2],rev=s['rev'],operationId=secrets.token_hex(16))
         sold=await post(sale)
-        self.assertEqual(await post(sale),sold)
+        sale_retry=await post(sale)
+        self.assertEqual(sale_retry['state'],sold['state'])
+        self.assertEqual(sale_retry['live'],sold['live'])
         self.assertEqual(sold['state']['balance'],s['balance']+main.gifts[18]['value'])
         s=sold['state']
         await post(op,400)

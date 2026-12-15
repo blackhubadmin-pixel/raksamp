@@ -157,9 +157,12 @@ def upgrade_bp(value,goal,mode='medium'):
         base=100*((190*value+goal)//(2*goal))
     else:
         base=max(1,(19000*value+goal)//(2*goal))
-    if mode=='low': return max(1900,min(7500,base//2))
-    if mode=='high': return max(6000,min(7500,base*3//2))
-    return max(1900,min(7500,base))
+    # All modes share the same price-dependent endpoints.
+    base=max(1900,min(7500,base))
+    span=5600
+    if mode=='low': return 1900+((base-1900)**2+span//2)//span
+    if mode=='high': return 7500-((7500-base)**2+span//2)//span
+    return base
 
 def change(s,d,player_uid=None):
     op=d['op']

@@ -1,7 +1,7 @@
 'use strict'
 const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
 const view=$('#view'),home=$('#cases-page'),drawer=$('#drawer'),coin=$('.coin').outerHTML
-const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',leader:'Лидерборд',history:'История операций',admin:'Админ-панель'}
+const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',history:'История операций',admin:'Админ-панель'}
 const tabs=Object.keys(titles).slice(0,3)
 let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false,topupCooldown=10800
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
@@ -459,7 +459,6 @@ function body(){
  case 'friends':return friends()
  case 'promo':return promo()
  case 'tasks':return tasks()
- case 'leader':return $('#leader-page').innerHTML+hint('Рейтинг · 10 очков за открытие или действие в режиме')+[['Мира',450],['Марк',310],['Алиса',90],['Вы',S.points]].sort((a,b)=>b[1]-a[1]).map(([x,y],j)=>'<div class="entry '+(x==='Вы'?'sel':'')+'">'+(j+1)+'. '+x+'<b>'+y+'</b></div>').join('')
  default:return game()
  }
 }

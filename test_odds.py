@@ -9,27 +9,36 @@ from catalog import gifts,cases,web
 count=0
 for c in cases:
     prev=0
-    for i,w in zip(c['pool'],c['weights']):
+    weights=main.CASE_ODDS['medium'][c['key']]
+    for i,w in zip(c['pool'],weights):
+        if w==0:
+            assert main.free_case(c) and gifts[i]['type']!='TON'
+            continue
         assert w>0
         with patch.object(main.secrets,'randbelow',side_effect=[prev,prev+w-1]):
             assert main.draw(c)==main.draw(c)==i
         count+=1
         prev+=w
-    assert prev==sum(c['weights'])
+    assert prev==sum(weights)
 print(count,'case positions checked')
 
 # Test the production browser formula for every possible price pair.
 js=(web/'app.js').read_text()
 fn=js[js.index('function upgradeBp'):js.index('function upgrade(){')]
 values=[g['value'] for g in gifts]
-server=[main.upgrade_bp(a,b) for a in values for b in values if 0<a<b]
+server=[main.upgrade_bp(a,b,mode) for mode in main.RTP_MODES for a in values for b in values if 0<a<b]
 code=fn+'\nconst values='+json.dumps(values)+''';
-let out=[]
-for(const a of values)for(const b of values)if(a>0&&a<b)out.push(upgradeBp(a,b))
+let out=[],rtp={upgrades:'medium'}
+for(const mode of ['low','medium','high']){rtp.upgrades=mode;for(const a of values)for(const b of values)if(a>0&&a<b)out.push(upgradeBp(a,b))}
 console.log(JSON.stringify(out))'''
 assert json.loads(subprocess.check_output(['node','-e',code]))==server
 print(len(server),'valid ordered pairs match')
 assert main.upgrade_bp(635,1058)==5700 and main.upgrade_bp(1058,1906)==5300
+assert main.upgrade_bp(1,100000)==1900
+assert main.upgrade_bp(999,1000)==7500
+assert main.upgrade_bp(1,100000,'high')==6000
+assert main.upgrade_bp(999,1000,'high')==7500
+assert all(1900<=p<=7500 for p in server)
 a,b=18,354
 bp=main.upgrade_bp(values[a],values[b])
 for ticket in (0,bp-1,bp,9999):

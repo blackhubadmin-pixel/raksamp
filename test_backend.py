@@ -4,6 +4,17 @@ from aiohttp.test_utils import AioHTTPTestCase
 os.environ.update(DB_PATH=':memory:',BOT_TOKEN=secrets.token_hex(20),WEBAPP_URL='',ALLOW_GUEST='1')
 import main
 
+class TestOnline(unittest.TestCase):
+    def test_unique_active_users_and_expiry(self):
+        from unittest.mock import patch
+        with patch.object(main,'active_users',{}):
+            self.assertEqual(main.online_count('t1',0),1)
+            self.assertEqual(main.online_count('t1',2),1)
+            self.assertEqual(main.online_count('t2',3),2)
+            self.assertEqual(main.online_count('gtest',4),2)
+            self.assertEqual(main.online_count('gtest',17),1)
+            self.assertEqual(main.online_count('gtest',18),0)
+
 class TestDemo(AioHTTPTestCase):
     async def get_application(self):
         return main.app

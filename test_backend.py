@@ -15,7 +15,7 @@ class TestDemo(AioHTTPTestCase):
         for path in ('/', '/index.html', '/?cm_rev='+rev):
             response=await self.client.get(path)
             self.assertEqual(response.headers['Cache-Control'],'no-store')
-            self.assertEqual(response.headers['X-CaseMint-Revision'],rev)
+            self.assertEqual(response.headers['X-IlonMint-Revision'],rev)
             html=await response.text()
             for asset in ('app.js','reference.css','motion.js','app.css'):
                 versioned=asset+'?v='+rev

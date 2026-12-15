@@ -150,15 +150,19 @@ def draw(case):
         ticket-=weight
     raise RuntimeError('Invalid case weights')
 
-def upgrade_bp(value,goal,mode='medium'):
+def base_upgrade_bp(value,goal):
     # Basis points. Integer rounding is identical to the UI, including ties.
     check(0<value<goal,'Выберите подарок с ненулевой ценой и более дорогую цель')
     if 95*value>=goal:
         base=100*((190*value+goal)//(2*goal))
     else:
         base=max(1,(19000*value+goal)//(2*goal))
-    # All modes share the same price-dependent endpoints.
-    base=max(1900,min(7500,base))
+    return base
+
+def upgrade_bp(value,goal,mode='medium'):
+    base=base_upgrade_bp(value,goal)
+    check(1900<=base<=7500,'Выберите подарок с базовым шансом от 19% до 75%')
+    # RTP adjusts only eligible pairs, never their eligibility.
     span=5600
     if mode=='low': return 1900+((base-1900)**2+span//2)//span
     if mode=='high': return 7500-((7500-base)**2+span//2)//span

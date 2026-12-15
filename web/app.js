@@ -4,7 +4,7 @@ const view=$('#view'),home=$('#cases-page'),drawer=$('#drawer'),coin=$('.coin').
 const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',history:'История операций',admin:'Админ-панель'}
 const tabs=Object.keys(titles).slice(0,3)
 let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false,topupCooldown=10800
-let rtp={cases:'medium',upgrades:'medium'},caseOdds={},adminTab='users',adminGlobal=null
+let rtp={cases:'medium',upgrades:'medium'},caseOdds={},adminTab='users',adminGlobal=null,adminPromos=[]
 const rtpLabels={low:'Низкое',medium:'Среднее',high:'Высокое',inherit:'Общее'}
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
 const tg=window.Telegram?.WebApp
@@ -239,6 +239,7 @@ function caseProbability(i){
  const p=c.pool.reduce((a,v,j)=>a+(v===i?w[j]:0),0)/total*100
  return p>0&&p<0.0001?'&lt;0,0001%':p.toFixed(4).replace('.',',')+'%'
 }
+const freeCase=()=>c.cost===0||c.category==='deposit'
 function caseModeInfo(){
  const w=caseOdds[c.key]||c.weights
  const total=w.reduce((a,b)=>a+b,0)
@@ -254,7 +255,7 @@ function casePage(){
  '<div class="rctrl">'+(prizes.length?(depositCase()?rb('again','Уже открыт','rdim',true):rb('again','Открыть ещё'))+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
  rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low)+(depositCase()&&!depositClaimed()&&!depositEligible()?rb('deposit','Пополнить виртуальный баланс','rdim'):''))+
  (depositCase()?hint(depositClaimed()?'Бонусный кейс уже получен':'Один раз за всё время после одного пополнения на '+fmt(c.cost)+' TON или больше.'):'<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div>')+'</div></article>'+
- caseModeInfo()+'<div class="rhead">Содержимое <small>'+new Set(c.pool).size+'</small></div>'+cards([...new Set(c.pool)].sort(byPrice).map(i=>card(i,'info:'+i)))
+ caseModeInfo()+(freeCase()?hint('Награды — виртуальные TON. Подарки в каталоге показаны для ознакомления.'): '')+'<div class="rhead">Содержимое <small>'+new Set(c.pool).size+'</small></div>'+cards([...new Set(c.pool)].sort(byPrice).map(i=>card(i,'info:'+i,freeCase()&&G[i].type!=='TON'?'<small class="rtp-odds">Для просмотра</small>':'')))
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 // Vertical tracks. Position expressed in pitches remaining before the centreline.
@@ -264,8 +265,8 @@ async function spin(ids,fast=false,epoch=generation){
  const lanes=ids.map((k,j)=>{
   const lane=document.createElement('div')
   lane.className='rlane'
-  const pool=c.pool.filter(i=>giftImage(G[i])||G[i].type==='TON')
-  if(!pool.length)pool.push(...c.pool)
+  const pool=c.pool.filter(i=>(!freeCase()||G[i].type==='TON')&&(giftImage(G[i])||G[i].type==='TON'))
+  if(!pool.length)pool.push(...c.pool.filter(i=>!freeCase()||G[i].type==='TON'))
   lane.innerHTML='<div class="rbelt">'+Array.from({length:23},(_,p)=>'<div class="rcell">'+pic(p===20?modelOf(k):pool[(p+7*j)%pool.length])+'</div>').join('')+'</div><i></i>'
   return lane
  })
@@ -315,8 +316,8 @@ function friends(){
 }
 function promo(){
  const el=$('#bonus-page .promo-card').cloneNode(true)
- el.querySelector('p').textContent='Код MINT добавит 10 виртуальных GRAM.'
- el.querySelector('.action-row').outerHTML='<input id="code" maxlength="24" placeholder="Введите код" aria-label="Промокод">'+btn('promo',S.claimed.includes('promo')?'Активирован':'Активировать','blue',S.claimed.includes('promo'))
+ el.querySelector('p').textContent='Введите промокод, чтобы получить виртуальный баланс или подарки.'
+ el.querySelector('.action-row').outerHTML='<input id="code" maxlength="24" placeholder="Введите код" aria-label="Промокод">'+btn('promo','Активировать','blue')
  return el.outerHTML
 }
 function tasks(){
@@ -458,10 +459,20 @@ function rtpFields(settings,scope){
   return panel(heading(label)+hint('Текущий режим: '+rtpLabels[active])+modes.map(m=>btn('adminrtp:'+k+'-'+m,rtpLabels[m],m===active?'blue':'soft',m===active)).join(''))
  }).join('')
 }
+function promoAdminBody(){
+ const models=G.map((g,i)=>i).sort(byPrice).filter(i=>G[i].type==='GIFT').map(i=>'<option value="'+i+'">'+adminEsc(G[i].name)+' · '+fmt(G[i].value)+'</option>').join('')
+ const rows=adminPromos.map(p=>panel('<strong>'+adminEsc(p.code)+'</strong>'+hint('Награда: '+(p.amount?fmt(p.amount)+' виртуальных TON':'')+(p.amount&&p.quantity?' + ':'')+(p.quantity?adminEsc(G[p.model]?.name||'Подарок')+' × '+p.quantity:''))+hint('Активации: '+p.uses+' / '+(p.maxUses||'∞')+' · '+(p.active?'Активен':'Отключён'))+btn('adminpromotoggle:'+p.code,p.active?'Отключить':'Включить','soft'))).join('')
+ return panel(heading('Создать промокод')+'<label for="ap-code">Название кода</label><input id="ap-code" maxlength="24" placeholder="Например, BONUS2026" autocomplete="off">'+
+ '<label for="ap-amount">Виртуальные TON (0 — без валюты)</label><input id="ap-amount" inputmode="decimal" value="0">'+
+ '<label for="ap-model">Виртуальный подарок</label><select id="ap-model"><option value="">Без подарка</option>'+models+'</select>'+
+ '<label for="ap-quantity">Количество подарков (1–20)</label><input id="ap-quantity" inputmode="numeric" value="1">'+
+ '<label for="ap-limit">Общий лимит активаций (0 — без лимита)</label><input id="ap-limit" inputmode="numeric" value="0">'+hint('Каждый пользователь может активировать конкретный код только один раз.')+btn('adminpromocreate','Создать'))+heading('Промокоды · '+adminPromos.length)+(rows||hint('Промокодов нет'))
+}
 function adminBody(){
  if(!isAdmin)return hint('Нет доступа')
- const tabsHtml='<div class="admin-tabs">'+[['users','Пользователи'],['individual','Индивидуальное RTP'],['global','Общее RTP']].map(([k,label])=>btn('admintab:'+k,label,adminTab===k?'blue':'soft')).join('')+'</div>'
+ const tabsHtml='<div class="admin-tabs">'+[['users','Пользователи'],['individual','Индивидуальное RTP'],['global','Общее RTP'],['promos','Промокоды']].map(([k,label])=>btn('admintab:'+k,label,adminTab===k?'blue':'soft')).join('')+'</div>'
  const lookup=panel(heading('Поиск пользователя')+'<label for="admin-id">Telegram ID</label><input id="admin-id" inputmode="numeric" autocomplete="off" placeholder="Например, 123456789" value="'+adminEsc(adminId)+'">'+btn('adminfind','Найти'))
+ if(adminTab==='promos')return '<div class="admin-panel">'+tabsHtml+promoAdminBody()+'</div>'
  if(adminTab==='individual'){
   const p=adminPlayer
   return '<div class="admin-panel">'+tabsHtml+lookup+(p?panel('<strong>ID '+adminEsc(p.telegramId)+'</strong>'+hint('Действует сейчас: кейсы — '+rtpLabels[p.rtp.cases]+', апгрейды — '+rtpLabels[p.rtp.upgrades]))+rtpFields(p.rtpOverride||{},'individual'):hint('Найдите пользователя по Telegram ID.'))+hint('Только виртуальная симуляция. Игрок видит действующий режим и шансы.')+'</div>'
@@ -483,10 +494,33 @@ function adminBody(){
 async function runAdmin(a,arg){
  if(!isAdmin)throw Error('Нет доступа')
  if(a==='admintab'){
-  if(!['users','individual','global'].includes(arg))return
+  if(!['users','individual','global','promos'].includes(arg))return
   adminTab=arg
   if(arg==='global')adminGlobal=(await adminRequest('rtp_global_get')).globalRtp
+  if(arg==='promos')adminPromos=(await adminRequest('promo_list')).promos
   if(page==='admin')render()
+  return
+ }
+ if(a==='adminpromocreate'){
+  const code=$('#ap-code').value.trim().toUpperCase()
+  if(!/^[A-Z0-9_-]{1,24}$/.test(code))throw Error('Введите код: латинские буквы, цифры, дефис или подчёркивание')
+  const raw=$('#ap-amount').value.trim().replace(',','.')
+  const modelRaw=$('#ap-model').value
+  const q=$('#ap-quantity').value.trim(),l=$('#ap-limit').value.trim()
+  if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(raw)||!/^\d{1,7}$/.test(l)||(modelRaw!==''&&!/^\d{1,2}$/.test(q)))throw Error('Проверьте сумму, количество и лимит')
+  const [whole,fraction='']=raw.split('.')
+  const amount=Number(whole)*100+Number(fraction.padEnd(2,'0'))
+  const model=modelRaw===''?null:Number(modelRaw),quantity=model===null?0:Number(q),maxUses=Number(l)
+  if(amount===0&&quantity===0)throw Error('Укажите награду')
+  adminPromos=(await adminRequest('promo_create',{code,amount,model,quantity,maxUses})).promos
+  if(page==='admin'){render();toast('Промокод создан')}
+  return
+ }
+ if(a==='adminpromotoggle'){
+  const p=adminPromos.find(x=>x.code===arg)
+  if(!p)return
+  adminPromos=(await adminRequest('promo_toggle',{code:p.code,active:!p.active})).promos
+  if(page==='admin'){render();toast('Статус изменён')}
   return
  }
  if(a==='adminloadglobal'){
@@ -601,6 +635,7 @@ enable($('.balance'),'deposit')
 enable($('#open-menu'),'menu')
 all('[data-page]').forEach(el=>enable(el,'go:'+el.dataset.page))
 all('[data-close]').forEach(el=>el.dataset.act='hide')
+$('.drawer-links').insertAdjacentHTML('beforeend',go('promo'))
 $('.drawer-links').insertAdjacentHTML('beforeend','<button id="admin-link" hidden class="drawer-link" data-act="go:admin" type="button"><i class="side-icon teal">'+glyph('Админ-панель','M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z M9 12l2 2 4-4')+'</i><span>Админ-панель</span><b>›</b></button>')
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')closeDrawer()

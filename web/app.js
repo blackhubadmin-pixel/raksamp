@@ -33,9 +33,23 @@ const money=v=>'<span class="cash">'+coin+fmt(v)+'</span>'
 const btn=(a,label,style='blue',disabled=false)=>'<button class="btn '+style+'" data-act="'+a+'" '+(disabled?'disabled':'')+'>'+label+'</button>'
 const go=(p,label=titles[p])=>btn('go:'+p,label+' <b>›</b>','line')
 const tiers=['Обычный','Необычный','Редкий','Эпический','Легендарный']
+const suppliedArt={
+ ton:'https://h6mmqmecwb.cdn.twcstorage.ru/Gift/Tons-gift.webp',
+ signature:'https://h6mmqmecwb.cdn.twcstorage.ru/Gift/rabotyagin_2.webp'
+}
+const giftImage=g=>g.type==='TON'&&g.value>0?suppliedArt.ton:g.id==='09ae7c433062713e'?suppliedArt.signature:g.picture?'media/'+g.picture:''
+const byPrice=(a,b)=>G[a].value-G[b].value||G[a].name.localeCompare(G[b].name,'ru')||a-b
+const orderedBag=()=>keys().sort((a,b)=>byPrice(S.bag[a],S.bag[b]))
+document.addEventListener('error',e=>{
+ if(e.target instanceof HTMLImageElement&&e.target.classList.contains('supplied-image')){
+  e.target.hidden=true
+  e.target.parentElement?.classList.add('asset-failed')
+ }
+},true)
 function pic(i){
  const g=G[i]
- if(g.type==='TON')return '<span class="motion currency" data-model="'+i+'">'+(g.value?coin+'<b>'+fmt(g.value)+'</b>':'0,00')+'</span>'
+ if(g.type==='TON')return '<span class="motion currency" data-model="'+i+'">'+(g.value?'<img class="supplied-image ton-gift-art" loading="lazy" decoding="async" src="'+giftImage(g)+'" alt="" aria-hidden="true"><span class="asset-fallback">'+coin+'</span><b>'+fmt(g.value)+'</b>':'0,00')+'</span>'
+ if(g.id==='09ae7c433062713e')return '<span class="motion photo supplied-signature" data-model="'+i+'"><img class="supplied-image" loading="lazy" decoding="async" src="'+giftImage(g)+'" alt="'+g.name+'"><span class="asset-fallback">'+g.name+'</span></span>'
  const initials=(g.collection||g.name).split(' ').map(x=>x[0]).join('').slice(0,3).toUpperCase()
  if(g.picture)return '<span class="motion photo" data-model="'+i+'" data-seed="'+g.id.slice(0,8)+'" data-file="'+(g.media||'')+'"><img loading="lazy" decoding="async" src="media/'+g.picture+'" alt="'+g.name+'"></span>'
  if(g.type==='GIFT'&&!g.media)return '<span class="motion textgift" data-model="'+i+'" data-seed="'+g.id.slice(0,8)+'" aria-label="'+g.name+'">'+g.name+'</span>'
@@ -148,11 +162,11 @@ const rb=(act,label,cl='',off=false)=>'<button type="button" class="rb '+cl+'" d
 const badge=v=>'<span class="rcash">'+coin+fmt(v)+'</span>'
 const modelOf=k=>S.bag[k]??S.lastOpen?.drops[k]
 const sumOf=ks=>ks.reduce((s,k)=>s+G[modelOf(k)].value,0)
-const figure=i=>'<span class="rart" style="--art:'+(G[i].picture?'url(media/'+G[i].picture+')':'none')+'">'+pic(i)+'</span>'
+const figure=i=>'<span class="rart" style="--art:'+(giftImage(G[i])?'url('+giftImage(G[i])+')':'none')+'">'+pic(i)+'</span>'
 const card=(i,act,extra='',on=false)=>'<div data-rarity="'+G[i].rarity+'" class="ritem '+(on?'rchosen':'')+'" data-index="'+i+'"><button class="rmain" aria-label="'+G[i].name+' · '+tiers[G[i].rarity]+' · '+fmt(G[i].value)+'" data-act="'+act+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>'+extra+'</div>'
 const cards=items=>'<div class="rgrid">'+items.join('')+'</div>'
 function inventory(){
- const ks=keys()
+ const ks=orderedBag()
  return '<section class="rinv"><div class="rrow">Инвентарь <small>'+ks.length+'</small>'+rb('sellall','Продать все','',!ks.length)+'</div>'+
  (ks.length?cards(ks.map(k=>card(S.bag[k],'item:'+k,rb('sell:'+k,'Продать')+rb('withdraw','Вывести','ry')))):empty())+
  '<details><summary>Фильтры</summary>'+filters()+'</details><div id="none" hidden>Ничего не найдено</div></section>'
@@ -162,7 +176,7 @@ function reveal(){
  return '<div class="rwin" data-count="'+count+'"><strong>Поздравляем'+(count>1?', всё ваше':'')+'!</strong><div>Стоимость: '+badge(sumOf(prizes))+'</div><div class="rwon" data-size="'+count+'">'+prizes.map((k,j)=>{
   const i=modelOf(k),g=G[i]
   if(g.type==='TON')return '<div style="--j:'+j+'">'+figure(i)+'<span>TON</span><strong class="credited">'+(g.value?'Зачислено':'Без начисления')+'</strong></div>'
-  return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.type==='GIFT'&&!g.picture?'':g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+coin+fmt(g.value)+'</b>','rsell')+'</div>'
+  return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.type==='GIFT'&&!giftImage(g)?'':g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+coin+fmt(g.value)+'</b>','rsell')+'</div>'
  }).join('')+'</div></div>'
 }
 const depositCase=()=>c?.category==='deposit'
@@ -188,7 +202,7 @@ function casePage(){
  '<div class="rctrl">'+(prizes.length?(depositCase()?rb('again','Уже открыт','rdim',true):rb('again','Открыть ещё'))+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
  rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low)+(depositCase()&&!depositClaimed()&&!depositEligible()?rb('deposit','Пополнить виртуальный баланс','rdim'):''))+
  (depositCase()?hint(depositClaimed()?'Бонусный кейс уже получен':'Один раз за всё время после одного пополнения на '+fmt(c.cost)+' TON или больше.'):'<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div>')+'</div></article>'+
- '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].reverse().map(i=>card(i,'info:'+i)))
+ '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].sort(byPrice).map(i=>card(i,'info:'+i)))
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 // Vertical tracks. Position expressed in pitches remaining before the centreline.
@@ -198,7 +212,7 @@ async function spin(ids,fast=false,epoch=generation){
  const lanes=ids.map((k,j)=>{
   const lane=document.createElement('div')
   lane.className='rlane'
-  const pool=c.pool.filter(i=>G[i].picture||G[i].type==='TON')
+  const pool=c.pool.filter(i=>giftImage(G[i])||G[i].type==='TON')
   if(!pool.length)pool.push(...c.pool)
   lane.innerHTML='<div class="rbelt">'+Array.from({length:23},(_,p)=>'<div class="rcell">'+pic(p===20?modelOf(k):pool[(p+7*j)%pool.length])+'</div>').join('')+'</div><i></i>'
   return lane
@@ -272,8 +286,7 @@ function filters(){
 function listing(mode){
  const choices=mode==='target'||mode==='catalog'
  const items=choices?G.map((g,i)=>[i,i]):keys().map(k=>[k,S.bag[k]])
- const rank=i=>G[i].media?2:G[i].picture?1:0
- if(choices)items.sort((a,b)=>rank(b[1])-rank(a[1]))
+ items.sort((a,b)=>byPrice(a[1],b[1]))
  const floor=mode==='target'&&selected.length?G[S.bag[selected[0]]].value:-1
  const list=items.filter(([k,i])=>G[i].value>floor)
  const act=({target:'target',catalog:'info',inventory:'item',bag:'pick'})[mode]
@@ -290,7 +303,7 @@ function filterItems(){
  for(const [j,el] of list.entries()){
   el.dataset.order??=j
   const g=item(el)
-  el.hidden=($("#pictured").checked&&!g.picture)||!g.name.toLowerCase().includes(q)||(r!==''&&g.rarity!==+r)
+  el.hidden=($("#pictured").checked&&!giftImage(g))||!g.name.toLowerCase().includes(q)||(r!==''&&g.rarity!==+r)
   if(!el.hidden)count++
  }
  $('#none').hidden=!!count
@@ -303,7 +316,7 @@ function profile(){
  const k=keys()
  return '<section class="identity"><div class="portrait"></div><h2 class="uname"></h2><small class="simnote">Независимая симуляция · без реальных платежей</small>'+money(S.balance)+'<div class="figures">'+[[S.opens,'Открытия'],[S.upgrades||0,'Апгрейды'],[S.points,'Очки']].map(([v,t])=>'<div><strong>'+v+'</strong>'+t+'</div>').join('')+'</div></section>'+
  inventory()+go('inventory','Все подарки')+
- '<div class="actions">'+['history','catalog','bonus','leader'].map(p=>go(p)).join('')+'</div>'+quick()
+ '<div class="actions">'+['history','catalog','bonus'].map(p=>go(p)).join('')+'</div>'+quick()
 }
 function giftMenu(k){
  const i=S.bag[k],g=G[i]
@@ -315,9 +328,7 @@ function choose(k){
 }
 function desired(){
  const v=G[S.bag[selected[0]]]?.value||0
- const list=G.map((_,i)=>i).filter(i=>G[i].value>v&&G[i].picture).sort((a,b)=>G[a].value-G[b].value)
- const pivot=list.findIndex(i=>G[i].value>=v*1.3)
- return pivot>0?list.slice(pivot).concat(list.slice(0,pivot)):list
+ return G.map((_,i)=>i).filter(i=>G[i].type==='GIFT'&&G[i].value>v).sort(byPrice)
 }
 // Exact integer threshold mirrored by main.upgrade_bp and checked by the server.
 function upgradeBp(value,goal){
@@ -327,7 +338,7 @@ function upgradeBp(value,goal){
 function upgrade(){
  const src=S.bag[selected[0]],v=G[src]?.value||0
  const bp=upgradeBp(v,G[target]?.value),pct=bp/100
- const left=shelf==='bag',list=left?keys():desired()
+ const left=shelf==='bag',list=left?orderedBag():desired()
  const slot=(i,which)=>'<div class="rslot '+(G[i]?'rfilled':'')+'">'+
  (G[i]?rb('clear:'+which,removeIcon,'rclear')+'<button data-act="slot:'+which+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>':
  '<button data-act="slot:'+which+'"><b>'+addIcon+'</b>Выберите подарок<br>из инвентаря'+(which==='target'?'<br>сервиса':'')+'</button>')+'</div>'
@@ -389,10 +400,10 @@ async function adminRequest(op,extra={}){
 function adminBody(){
  if(!isAdmin)return hint('Нет доступа')
  const p=adminPlayer
- const modelOptions=G.map((g,i)=>g.type==='GIFT'?'<option value="'+i+'">'+adminEsc(g.name)+' · '+fmt(g.value)+'</option>':'').join('')
- const items=p?Object.entries(p.bag).reverse().map(([k,i])=>{
+ const modelOptions=G.map((g,i)=>i).sort(byPrice).map(i=>G[i].type==='GIFT'?'<option value="'+i+'">'+adminEsc(G[i].name)+' · '+fmt(G[i].value)+'</option>':'').join('')
+ const items=p?Object.entries(p.bag).sort((a,b)=>byPrice(a[1],b[1])).map(([k,i])=>{
   const g=G[i];if(!g)return ''
-  return '<div class="admin-item">'+(g.picture?'<img loading="lazy" src="media/'+adminEsc(g.picture)+'" alt="">':'')+'<div><strong>'+adminEsc(g.name)+'</strong><small>'+fmt(g.value)+'</small></div>'+btn('adminremove:'+k,'Удалить','soft')+'</div>'
+  return '<div class="admin-item">'+(giftImage(g)?'<img loading="lazy" src="'+adminEsc(giftImage(g))+'" alt="">':'')+'<div><strong>'+adminEsc(g.name)+'</strong><small>'+fmt(g.value)+'</small></div>'+btn('adminremove:'+k,'Удалить','soft')+'</div>'
  }).join(''):''
  return '<div class="admin-panel">'+panel(heading('Поиск пользователя')+'<label for="admin-id">Telegram ID</label><input id="admin-id" inputmode="numeric" autocomplete="off" placeholder="Например, 123456789" value="'+adminEsc(adminId)+'">'+btn('adminfind','Найти'))+
  (p?panel('<div class="admin-target"><strong>ID '+adminEsc(p.telegramId)+'</strong><small>Виртуальные средства и предметы</small></div>'+heading('Баланс')+'<div class="admin-balance">'+money(p.balance)+'</div><label for="admin-amount">Сумма в единицах баланса</label><input id="admin-amount" inputmode="decimal" placeholder="0,00"><div class="admin-actions">'+btn('adminadd','Выдать')+btn('adminsubtract','Списать','soft')+'</div>'+btn('adminclear','Обнулить баланс','soft'))+
@@ -441,7 +452,8 @@ document.addEventListener('input',e=>{
  const q=e.target.value.trim().toLocaleLowerCase()
  const select=$('#admin-model')
  select.replaceChildren()
- G.forEach((g,i)=>{
+ G.map((g,i)=>i).sort(byPrice).forEach(i=>{
+  const g=G[i]
   if(g.type==='GIFT'&&g.name.toLocaleLowerCase().includes(q)){
    const opt=document.createElement('option');opt.value=String(i);opt.textContent=g.name+' · '+fmt(g.value);select.append(opt)
   }

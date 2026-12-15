@@ -8,7 +8,23 @@ class TestDemo(AioHTTPTestCase):
     async def get_application(self):
         return main.app
 
+    async def check_frontend_revision(self):
+        rev=main.revision
+        self.assertEqual(main.launch_url('https://demo.example/?x=1&cm_rev=old#start'),
+                         f'https://demo.example/?x=1&cm_rev={rev}#start')
+        for path in ('/', '/index.html', '/?cm_rev='+rev):
+            response=await self.client.get(path)
+            self.assertEqual(response.headers['Cache-Control'],'no-store')
+            self.assertEqual(response.headers['X-CaseMint-Revision'],rev)
+            html=await response.text()
+            for asset in ('app.js','reference.css','motion.js','app.css'):
+                versioned=asset+'?v='+rev
+                self.assertIn('"'+versioned+'"',html)
+                file=await self.client.get('/'+versioned)
+                self.assertEqual(await file.read(),(main.root/asset).read_bytes())
+
     async def test_flow(self):
+        await self.check_frontend_revision()
         async def post(d,status=200):
             r=await self.client.post('/api',json=d)
             body=await r.json()

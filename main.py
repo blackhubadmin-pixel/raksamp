@@ -1,12 +1,27 @@
 import os, json, sqlite3, time, hmac, hashlib, secrets, asyncio, re
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from datetime import datetime, timezone
 from pathlib import Path
 from aiohttp import web, ClientSession, ClientTimeout
 from catalog import cases,gifts,web as root
 
 token=os.getenv('BOT_TOKEN','').strip()
-url=os.getenv('WEBAPP_URL','').strip()
+# Use one content revision for the Telegram entry point and local JS/CSS.
+template=(root/'index.html').read_text(encoding='utf-8')
+asset_pattern=re.compile(r'((?:src|href)=")([A-Za-z0-9_./-]+\.(?:js|css))"')
+digest=hashlib.sha256(template.encode())
+for _,asset in asset_pattern.findall(template):
+    digest.update((root/asset).read_bytes())
+revision=digest.hexdigest()[:12]
+html=asset_pattern.sub(lambda m:f'{m[1]}{m[2]}?v={revision}"',template)
+
+def launch_url(raw):
+    if not raw:return ''
+    parts=urlsplit(raw)
+    query='&'.join(x for x in parts.query.split('&') if x and x.partition('=')[0]!='cm_rev')
+    return urlunsplit(parts._replace(query=(query+'&' if query else '')+'cm_rev='+revision))
+
+url=launch_url(os.getenv('WEBAPP_URL','').strip())
 guest=os.getenv('ALLOW_GUEST','0' if token else '1')=='1'
 dbpath=Path(os.getenv('DB_PATH','data/mint.sqlite3'))
 dbpath.parent.mkdir(parents=True,exist_ok=True)
@@ -172,7 +187,10 @@ async def lifecycle(app):
 
 app=web.Application(client_max_size=32768)
 app.cleanup_ctx.append(lifecycle)
-async def index(req):return web.FileResponse(root/'index.html')
+async def index(req):
+    return web.Response(text=html,content_type='text/html',headers={
+        'Cache-Control':'no-store','X-CaseMint-Revision':revision})
+app.router.add_get('/index.html',index)
 app.router.add_post('/api',api)
 app.router.add_get('/',index)
 app.router.add_static('/',root)

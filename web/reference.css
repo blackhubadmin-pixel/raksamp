@@ -336,3 +336,23 @@ body{font-weight:400}
 .rwin .rwon .rart .currency{width:96%}
 #view .rwon[data-size="5"] .credited{font-size:7.7px;line-height:1.2}
 @media(min-width:390px){#view .rinv .rmain{font-size:13px}#view .rinv .rcash{font-size:12px}}
+
+/* Consistent gift card geometry across catalog, case, inventory and upgrade. */
+#view .rgrid,#view .grid{grid-auto-rows:1fr;align-items:stretch}
+#view .rgrid>.ritem{min-width:0;height:100%;min-height:0;box-sizing:border-box}
+#view .rgrid>.ritem>.rmain{display:grid;grid-template-rows:auto 2.8em auto;align-content:start;justify-items:center;align-items:center;gap:5px;width:100%;flex:1}
+#view .rgrid>.ritem>.rmain>.rart{width:100%;aspect-ratio:1;min-width:0}
+#view .rgrid>.ritem>.rmain>span:nth-child(2){height:2.8em;min-height:0;max-height:2.8em;line-height:1.35;padding:0 2px;text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;align-self:start}
+#view .rgrid>.ritem>.rmain>.rcash{align-self:end;justify-self:center;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+#view .grid>.tile{height:100%;min-width:0;display:grid;grid-template-rows:auto 2.8em auto;justify-items:center;align-items:center;align-content:start;gap:5px;content-visibility:visible;contain-intrinsic-size:none}
+#view .grid>.tile>strong{height:2.8em;min-height:0;max-height:2.8em;margin:0;padding:0 2px;line-height:1.35;text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+#view .grid>.tile>.cash{margin:0;align-self:end;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.motion .asset-fallback{display:none}
+.motion.asset-failed .asset-fallback{display:grid;place-items:center;max-width:100%;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.motion.asset-failed .supplied-image{display:none!important}
+.motion.currency .ton-gift-art{display:block;width:75%;height:auto;max-height:75%;object-fit:contain;aspect-ratio:1}
+.motion.currency .asset-fallback{width:70%;aspect-ratio:1}
+.motion.currency .asset-fallback .coin{width:100%;height:auto;aspect-ratio:1}
+.motion.supplied-signature{display:grid;place-items:center}
+.motion.supplied-signature .supplied-image{width:100%;height:100%;object-fit:contain}
+.motion.supplied-signature.asset-failed .asset-fallback{font-size:clamp(9px,12cqw,14px)}

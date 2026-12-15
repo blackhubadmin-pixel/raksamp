@@ -71,6 +71,19 @@ def fresh():
 TOPUP_LIMIT=50000  # virtual currency in hundredths
 TOPUP_COOLDOWN=10800
 
+# Recent successful foreground Mini App requests. Count Telegram users, not tabs.
+ONLINE_TTL=15
+active_users={}
+
+def online_count(uid,now=None):
+    now=time.monotonic() if now is None else now
+    for user,last in list(active_users.items()):
+        if now-last>=ONLINE_TTL:
+            del active_users[user]
+    if uid.startswith('t'):
+        active_users[uid]=now
+    return len(active_users)
+
 def topup(s,amount,now=None):
     now=int(time.time()) if now is None else now
     check(type(amount)==int and 0<amount<=TOPUP_LIMIT,'Пополнение: от 0,01 до 500 виртуальных TON')
@@ -321,6 +334,7 @@ async def api(req):
             out['rtp']=effective_rtp(s)
             if d['op']=='state' or d.get('knownCaseMode')!=out['rtp']['cases']:
                 out['caseOdds']=CASE_ODDS[out['rtp']['cases']]
+        out['online']=online_count(uid)
         return web.json_response(out,headers={'Cache-Control':'no-store'})
     except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
         return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)

@@ -298,8 +298,8 @@ async def bot():
                 if not body['ok']: raise RuntimeError(str(body.get('description',r.status)))
                 return body['result']
         async def show_menu(chat_id):
-            text='🎁 <b>CaseMint Studio</b>\n\nОткрой приложение, чтобы посмотреть коллекцию и виртуальный баланс.\n\nВиртуальные предметы и средства. Без реальных платежей и вывода.'
-            markup={'inline_keyboard':[[dict(text='Открыть CaseMint',web_app=dict(url=url))]]}
+            text='🎁 <b>IlonMint</b>\n\nОткрой приложение, чтобы посмотреть коллекцию и виртуальный баланс.\n\nВиртуальные предметы и средства. Без реальных платежей и вывода.'
+            markup={'inline_keyboard':[[dict(text='Открыть IlonMint',web_app=dict(url=url))]]}
             row=db.execute('SELECT message_id FROM bot_menus WHERE chat_id=?',(str(chat_id),)).fetchone()
             message_id=row[0] if row else None
             if message_id:
@@ -322,8 +322,12 @@ async def bot():
         while True:
             try:
                 if not ready:
-                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='CaseMint',web_app=dict(url=url)))
-                    await call('setMyCommands',commands=[dict(command='start',description='Открыть меню CaseMint'),dict(command='play',description='Открыть приложение'),dict(command='help',description='Помощь')])
+                    try:
+                        await call('setMyName',name='IlonMint')
+                    except RuntimeError:
+                        print('Не удалось обновить имя бота в Telegram',flush=True)
+                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='IlonMint',web_app=dict(url=url)))
+                    await call('setMyCommands',commands=[dict(command='start',description='Открыть меню IlonMint'),dict(command='play',description='Открыть приложение'),dict(command='help',description='Помощь')])
                     ready=True
                 for event in await call('getUpdates',offset=offset,timeout=25,allowed_updates=['message','callback_query']):
                     offset=event['update_id']+1
@@ -341,7 +345,7 @@ async def bot():
                                     answer=f'Виртуальный баланс: {value/100:.2f} TON'
                                 else: answer='Сначала откройте приложение.'
                             elif data=='menu:help':
-                                answer='Откройте CaseMint. Все средства и подарки виртуальные. Пополнение до 500 TON раз в час.'
+                                answer='Откройте IlonMint. Все средства и подарки виртуальные. Пополнение до 500 TON раз в час.'
                         await call('answerCallbackQuery',callback_query_id=callback['id'],text=answer,show_alert=True)
                         continue
                     m=event.get('message',{})
@@ -387,7 +391,7 @@ app=web.Application(client_max_size=32768)
 app.cleanup_ctx.append(lifecycle)
 async def index(req):
     return web.Response(text=html,content_type='text/html',headers={
-        'Cache-Control':'no-store','X-CaseMint-Revision':revision})
+        'Cache-Control':'no-store','X-IlonMint-Revision':revision})
 app.router.add_get('/index.html',index)
 app.router.add_post('/api',api)
 app.router.add_post('/api/admin',admin_api)

@@ -198,15 +198,15 @@ async def api(req):
         d=await req.json()
         uid,name=identify(d)
         with db:
-            if d['op']!='state':
+            if d['op'] not in ('state','sync'):
                 db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT data FROM players WHERE uid=?',(uid,)).fetchone()
             s=json.loads(row[0]) if row else fresh()
             out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat(),isAdmin=is_admin(uid),serverTime=int(time.time()))
-            if d['op']=='state':
+            if d['op'] in ('state','sync'):
                 if uid.startswith('t') and not row:
                     db.execute('INSERT OR IGNORE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
-                out.update(cases=cases,gifts=gifts)
+                if d['op']=='state': out.update(cases=cases,gifts=gifts)
             else:
                 opid=d.get('operationId')
                 if opid is not None:

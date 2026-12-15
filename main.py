@@ -33,6 +33,7 @@ db.execute('CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY, at I
 db.execute('CREATE TABLE IF NOT EXISTS bot_menus (chat_id TEXT PRIMARY KEY, message_id INTEGER NOT NULL)')
 db.execute('CREATE TABLE IF NOT EXISTS live_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, model INTEGER NOT NULL, value INTEGER NOT NULL, kind TEXT NOT NULL)')
 db.execute('CREATE INDEX IF NOT EXISTS live_events_day ON live_events(at)')
+db.execute('CREATE TABLE IF NOT EXISTS simulation_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
 db.commit()
 owners={x.strip() for x in os.getenv('OWNER_IDS','').split(',') if re.fullmatch('[1-9][0-9]{0,15}',x.strip())}
 
@@ -101,6 +102,33 @@ def claim_deposit_case(s,c,n):
     check(s.get('maxTopup',0)>=c['cost'],'Сначала пополните виртуальный баланс на требуемую сумму')
     claimed.append(c['key'])
 
+RTP_MODES=('low','medium','high')
+RTP_KINDS=('cases','upgrades')
+
+def global_rtp():
+    row=db.execute("SELECT value FROM simulation_settings WHERE key='rtp'").fetchone()
+    return json.loads(row[0]) if row else dict(cases='medium',upgrades='medium')
+
+def effective_rtp(s):
+    defaults=global_rtp()
+    overrides=s.get('rtpOverride',{})
+    return {k:overrides.get(k) if overrides.get(k) in RTP_MODES else defaults[k] for k in RTP_KINDS}
+
+def case_weights(case,mode):
+    if mode=='medium': return case['weights']
+    scale=max(100,case['cost'],sorted(gifts[i]['value'] for i in case['pool'])[len(case['pool'])//2])
+    result=[]
+    for i,w in zip(case['pool'],case['weights']):
+        v=gifts[i]['value']
+        # Integer arithmetic; all outcomes remain possible. Shift the expected value, not a guaranteed result.
+        numerator=(scale+v)**2
+        denominator=scale**2
+        if mode=='low': numerator,denominator=denominator,numerator
+        result.append(max(1,w*numerator//denominator))
+    return result
+
+CASE_ODDS={mode:{c['key']:case_weights(c,mode) for c in cases} for mode in RTP_MODES}
+
 def draw(case):
     ticket=secrets.randbelow(sum(case['weights']))
     for i,weight in zip(case['pool'],case['weights']):
@@ -109,12 +137,16 @@ def draw(case):
         ticket-=weight
     raise RuntimeError('Invalid case weights')
 
-def upgrade_bp(value,goal):
+def upgrade_bp(value,goal,mode='medium'):
     # Basis points. Integer rounding is identical to the UI, including ties.
     check(0<value<goal,'Выберите подарок с ненулевой ценой и более дорогую цель')
     if 95*value>=goal:
-        return 100*((190*value+goal)//(2*goal))
-    return max(1,(19000*value+goal)//(2*goal))
+        base=100*((190*value+goal)//(2*goal))
+    else:
+        base=max(1,(19000*value+goal)//(2*goal))
+    if mode=='low': return max(1,base//2)
+    if mode=='high': return min(9900,max(1,base*3//2))
+    return base
 
 def change(s,d):
     op=d['op']
@@ -136,6 +168,9 @@ def change(s,d):
         c=next((x for x in cases if x['key']==d['key']),None)
         n=d['n']
         check(c and type(n)==int and n in (1,2,3,4,5))
+        mode=effective_rtp(s)['cases']
+        check(d.get('rtpMode','medium')==mode,'Режим симуляции изменился. Обновите условия кейса.')
+        c=dict(c,weights=CASE_ODDS[mode][c['key']])
         if c['category']=='deposit':
             claim_deposit_case(s,c,n)
         else:
@@ -165,8 +200,10 @@ def change(s,d):
         check(isinstance(ids,list) and len(ids)==1 and ids[0] in s['bag'])
         source=s['bag'][ids[0]]
         check(v>gifts[source]['value'],'Выберите цель дороже исходного подарка')
-        threshold=upgrade_bp(gifts[source]['value'],v)
-        check(d.get('chanceBp',threshold)==threshold,'Цена изменилась. Выберите подарки заново')
+        mode=effective_rtp(s)['upgrades']
+        check(d.get('rtpMode','medium')==mode,'Режим симуляции изменился. Проверьте шанс заново.')
+        threshold=upgrade_bp(gifts[source]['value'],v,mode)
+        check(d.get('chanceBp',threshold)==threshold,'Шанс изменился. Выберите подарки заново')
         check(gifts[i]['type']=='GIFT','Выберите подарок')
         turn=s.get('upgrades',0)
         s['upgrades']=turn+1
@@ -246,6 +283,9 @@ async def api(req):
                     db.execute('INSERT OR REPLACE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
             out['live']=live_snapshot()
             out['topupCooldown']=TOPUP_COOLDOWN
+            out['rtp']=effective_rtp(s)
+            if d['op']=='state' or d.get('knownCaseMode')!=out['rtp']['cases']:
+                out['caseOdds']=CASE_ODDS[out['rtp']['cases']]
         return web.json_response(out,headers={'Cache-Control':'no-store'})
     except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
         return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)
@@ -257,6 +297,20 @@ async def admin_api(req):
         actor,_=identify(d)
         if not is_admin(actor):
             return web.json_response({'error':'Нет доступа'},status=403)
+        op=d.get('op')
+        if op in ('rtp_global_get','rtp_global_set'):
+            with db:
+                if op=='rtp_global_set':
+                    db.execute('BEGIN IMMEDIATE')
+                    kind=d.get('kind'); mode=d.get('mode')
+                    check(kind in RTP_KINDS and mode in RTP_MODES,'Некорректный режим')
+                    previous=global_rtp()
+                    check(d.get('previous')==previous[kind],'Настройки изменились. Обновите раздел.')
+                    settings=dict(previous,**{kind:mode})
+                    db.execute("INSERT OR REPLACE INTO simulation_settings VALUES ('rtp',?)",(json.dumps(settings),))
+                    admin_log(actor,'all','rtp_global',dict(kind=kind,old=previous[kind],new=mode))
+                out={'globalRtp':global_rtp()}
+            return web.json_response(out,headers={'Cache-Control':'no-store'})
         target=d.get('telegramId','')
         check(isinstance(target,str) and re.fullmatch('[1-9][0-9]{0,15}',target),'Введите Telegram ID')
         uid='t'+target
@@ -290,6 +344,13 @@ async def admin_api(req):
                     while k in s['bag']: k=secrets.token_hex(8)
                     s['bag'][k]=i
                     detail={'item':k,'model':i}
+                elif op=='rtp_individual':
+                    kind=d.get('kind'); mode=d.get('mode')
+                    check(kind in RTP_KINDS and (mode in RTP_MODES or mode=='inherit'),'Некорректный режим')
+                    overrides=s.setdefault('rtpOverride',{})
+                    detail={'kind':kind,'old':overrides.get(kind,'inherit'),'new':mode}
+                    if mode=='inherit': overrides.pop(kind,None)
+                    else: overrides[kind]=mode
                 elif op=='clear_gifts':
                     detail={'count':len(s['bag'])}
                     check(detail['count']>0,'Инвентарь уже пуст')
@@ -300,7 +361,7 @@ async def admin_api(req):
                     detail={'item':k,'model':s['bag'].pop(k)}
                 else:
                     raise ValueError('Неизвестная операция')
-                labels={'add_balance':'Начисление','subtract_balance':'Списание','clear_balance':'Обнуление баланса','add_gift':'Выдача подарка','remove_gift':'Удаление подарка','clear_gifts':'Удаление всех подарков'}
+                labels={'add_balance':'Начисление','subtract_balance':'Списание','clear_balance':'Обнуление баланса','add_gift':'Выдача подарка','remove_gift':'Удаление подарка','clear_gifts':'Удаление всех подарков','rtp_individual':'Изменение режима симуляции'}
                 title='Администратор · '+labels[op]
                 if 'model' in detail: title+=' · '+gifts[detail['model']]['name']
                 if 'count' in detail: title+=' · '+str(detail['count'])
@@ -309,7 +370,7 @@ async def admin_api(req):
                 s['lastAction']={}
                 db.execute('UPDATE players SET data=? WHERE uid=?',(json.dumps(s,ensure_ascii=False),uid))
                 admin_log(actor,uid,op,detail)
-            out={'telegramId':target,'balance':s['balance'],'bag':s['bag'],'rev':s['rev']}
+            out={'telegramId':target,'balance':s['balance'],'bag':s['bag'],'rev':s['rev'],'rtpOverride':s.get('rtpOverride',{}),'rtp':effective_rtp(s),'globalRtp':global_rtp()}
         return web.json_response(out,headers={'Cache-Control':'no-store'})
     except (ValueError,TypeError,KeyError,AttributeError,IndexError):
         return web.json_response({'error':'Некорректный запрос или данные изменились. Обновите поиск.'},status=400)

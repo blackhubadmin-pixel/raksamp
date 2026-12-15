@@ -6,7 +6,7 @@ with tempfile.TemporaryDirectory() as d:
  # Isolated fixtures for both sides of the threshold. No fixture mode in the app.
  script="""import main
 from unittest.mock import patch
-rolls=iter([0,9999])
+rolls=iter([3777,8644])
 # Choose the same two illustrated models as the uploaded mobile clip for screenshots.
 sample=iter([269,9,18,269,9])
 draw=main.draw
@@ -31,6 +31,7 @@ with patch.object(main.secrets,'randbelow',test_roll):
    t=b.new_page(viewport=dict(width=360,height=720),has_touch=True,is_mobile=True)
    ev=t.evaluate
    errors=[]
+   t.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
    t.on('pageerror',lambda e:errors.append(str(e)))
    t.set_default_timeout(9000)
    t.goto(base)
@@ -67,13 +68,14 @@ with patch.object(main.secrets,'randbelow',test_roll):
    t.wait_for_timeout(500)
    t.click('[data-act=open]')
    t.wait_for_selector('.rspin')
+   t.wait_for_function("$('.rbelt')?.getAnimations()[0]?.startTime!=null")
    ev("window.rollStart=$('.rbelt').getAnimations()[0].startTime")
    t.wait_for_timeout(2200)
    t.screenshot(path='screens/spin.png')
    t.wait_for_function('!busy')
    shot('triple')
    assert ev("all('.rsell .coin').length===3")
-   assert ev("""$(".sellGroup .rcash").textContent===fmt(sumOf(prizes)).replace(/,00$/, "")""")
+   assert ev("""$(".sellGroup .rcash").textContent===fmt(sumOf(prizes))""")
    print('stops',ev('stops.map(([t,d,i])=>[t-rollStart,d,i])'),flush=True)
    assert ev("stops.length===3&&stops.every(([t,d,i],j)=>d<1&&i===S.bag[prizes[j]])")
    t.wait_for_timeout(400)
@@ -113,7 +115,7 @@ with patch.object(main.secrets,'randbelow',test_roll):
    shot('failure')
    t.wait_for_function('!busy')
    a('fast')
-   assert ev('keys().length===3&&S.upgrades===2')
+   assert ev('keys().length===2&&S.upgrades===2')
    if frames:
     session.send("Page.stopScreencast")
     out=Path(os.environ['RECORD']).resolve()
@@ -132,7 +134,7 @@ with patch.object(main.secrets,'randbelow',test_roll):
        stops.push([performance.now(),Math.abs(a.y+a.height/2-r.y-r.height/2),+e.firstChild.dataset.model])
      }
    }).observe(view,{subtree:true,attributes:true,attributeFilter:['class']})""")
-   assert ev('keys().length===3&&S.upgrades===2')
+   assert ev('keys().length===2&&S.upgrades===2')
    ev("navigate('profile')")
    hit('.rinv details summary')
    t.fill('#search','no_such_model')
@@ -140,7 +142,7 @@ with patch.object(main.secrets,'randbelow',test_roll):
    ev("navigate('inventory')")
    a('sellall');a('allconfirmed')
    assert ev('!keys().length')
-   for w in [320,360,430]:
+   for w in [360,375,390,393,414,430]:
     t.set_viewport_size(dict(width=w,height=720))
     print(w,ev("""async()=>{let models=new Set()
      for(const x of C){

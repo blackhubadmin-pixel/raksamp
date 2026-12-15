@@ -99,7 +99,7 @@
  function update(){
   const modal=document.querySelector('dialog[open]')
   const blocked=document.hidden||reduce.matches||document.body.classList.contains('drawer-open')
-  const candidates=blocked?[]:[...visible].filter(el=>el.isConnected&&!el.classList.contains('textgift')&&(!el.querySelector("img")||el.dataset.file)&&(!modal||modal.contains(el)))
+  const candidates=blocked?[]:[...visible].filter(el=>el.isConnected&&!el.matches('.textgift,.currency')&&(!el.querySelector("img")||el.dataset.file)&&(!modal||modal.contains(el)))
   const rank=el=>el.closest('.track,.stage,.won')?0:el.closest('.drifts')?(el.dataset.file?1.5:3):el.closest('.live-empty')?(el.parentElement.matches(':first-child')?.5:2):1
   candidates.sort((a,b)=>rank(a)-rank(b))
   const wanted=new Set(candidates.slice(0,limit))

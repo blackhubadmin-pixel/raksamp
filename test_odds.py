@@ -40,7 +40,11 @@ for ticket in (0,bp-1,bp,9999):
         ids=main.change(s,payload)
         draw.assert_called_once_with(10000)
     assert bool(ids)==(ticket<bp)
-    assert list(s['bag'].values())==([b] if ids else [a])
+    assert list(s['bag'].values())==([b] if ids else [])
+    assert s['balance']==50000
+    try:main.change(s,payload)
+    except ValueError:pass
+    else:raise AssertionError('Reused consumed item')
 s=main.fresh()
 s['bag']={'a':a}
 try:

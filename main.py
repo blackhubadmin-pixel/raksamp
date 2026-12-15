@@ -49,7 +49,7 @@ def identify(data):
     return 't'+str(int(u['id'])),u.get('first_name','Игрок')[:30]
 
 def fresh():
-    return dict(balance=50000,bag={},log=[],opens=0,sales=0,points=0,claimed=[],day='',friends=0,fast=False,rev=0,steps={})
+    return dict(balance=50000,bag={},log=[],opens=0,sales=0,points=0,claimed=[],day='',friends=0,fast=False,rev=0)
 
 def draw(case):
     ticket=secrets.randbelow(sum(case['weights']))
@@ -87,8 +87,17 @@ def change(s,d):
         n=d['n']
         check(c and type(n)==int and n in (1,2,3,4,5))
         check(s['balance']>=n*c['cost'],'Недостаточно виртуальных GRAM')
+        # Keep the ordered receipt separate from inventory. Only real item IDs can be sold.
+        drops={}
         for _ in range(n):
-            add(draw(c))
+            model=draw(c)
+            if gifts[model]['type']=='TON':
+                s['balance']+=gifts[model]['value']
+                won.append('credit-'+secrets.token_hex(8))
+            else:
+                add(model)
+            drops[won[-1]]=model
+        s['lastOpen']=dict(key=c['key'],drops=drops,rev=s['rev']+1)
         s['opens']+=n
         title=c['name']+' × '+str(n)
     elif op=='sell':
@@ -105,14 +114,17 @@ def change(s,d):
         check(v>gifts[source]['value'],'Выберите цель дороже исходного подарка')
         threshold=upgrade_bp(gifts[source]['value'],v)
         check(d.get('chanceBp',threshold)==threshold,'Цена изменилась. Выберите подарки заново')
+        check(gifts[i]['type']=='GIFT','Выберите подарок')
         turn=s.get('upgrades',0)
         s['upgrades']=turn+1
-        if secrets.randbelow(10000)<threshold:
-            take(1)
+        take(1)
+        ticket=secrets.randbelow(10000)
+        s['lastUpgrade']=dict(ticket=ticket,threshold=threshold,rev=s['rev']+1)
+        if ticket<threshold:
             add(i)
             title='Успешный апгрейд'
         else:
-            title='Неудачный апгрейд · сохранён '+gifts[source]['name']
+            title='Неудачный апгрейд · сгорел '+gifts[source]['name']
     elif op=='craft':
         value=take(3)
         idx=min(range(len(gifts)),key=lambda i:abs(gifts[i]['value']-value))
@@ -143,7 +155,9 @@ def change(s,d):
         title='Промокод' if op=='promo' else 'Награда за задание'
     else:raise ValueError('Неизвестная операция')
     if op in ('open','craft','upgrade'):s['points']+=10*max(1,len(won))
-    if won:title+=' · '+', '.join(gifts[s['bag'][k]]['name'] for k in won)
+    if won:
+        models=drops if op=='open' else s['bag']
+        title+=' · '+', '.join(gifts[models[k]]['name'] for k in won)
     s['log']=[[int(time.time()),title,s['balance']-old]]+s['log'][:199]
     return won
 
@@ -153,16 +167,27 @@ async def api(req):
         d=await req.json()
         uid,name=identify(d)
         with db:
+            if d['op']!='state':
+                db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT data FROM players WHERE uid=?',(uid,)).fetchone()
             s=json.loads(row[0]) if row else fresh()
             out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat())
             if d['op']=='state':
                 out.update(cases=cases,gifts=gifts)
             else:
-                check(d['rev']==s['rev'],'Данные изменились. Обновите страницу')
-                out['won']=change(s,d)
-                s['rev']+=1
-                db.execute('INSERT OR REPLACE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
+                opid=d.get('operationId')
+                if opid is not None:
+                    check(isinstance(opid,str) and re.fullmatch('[a-f0-9]{32}',opid))
+                prior=s.get('lastAction',{})
+                if opid and prior.get('id')==opid:
+                    check(prior['op']==d['op'] and d['rev']==s['rev']-1)
+                    out['won']=prior['won']
+                else:
+                    check(type(d['rev'])==int and d['rev']==s['rev'],'Данные изменились. Обновите страницу')
+                    out['won']=change(s,d)
+                    s['rev']+=1
+                    s['lastAction']=dict(id=opid,op=d['op'],won=out['won']) if opid else {}
+                    db.execute('INSERT OR REPLACE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
         return web.json_response(out,headers={'Cache-Control':'no-store'})
     except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
         return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)

@@ -23,11 +23,13 @@ const btn=(a,label,style='blue',disabled=false)=>'<button class="btn '+style+'" 
 const go=(p,label=titles[p])=>btn('go:'+p,label+' <b>›</b>','line')
 const tiers=['Обычный','Необычный','Редкий','Эпический','Легендарный']
 function pic(i){
- const g=G[i],initials=(g.collection||g.name).split(' ').map(x=>x[0]).join('').slice(0,3).toUpperCase()
+ const g=G[i]
+ if(g.type==='TON')return '<span class="motion currency" data-model="'+i+'">'+(g.value?coin+'<b>'+fmt(g.value)+'</b>':'0,00')+'</span>'
+ const initials=(g.collection||g.name).split(' ').map(x=>x[0]).join('').slice(0,3).toUpperCase()
  if(g.picture)return '<span class="motion photo" data-model="'+i+'" data-seed="'+g.id.slice(0,8)+'" data-file="'+(g.media||'')+'"><img loading="lazy" decoding="async" src="media/'+g.picture+'" alt="'+g.name+'"></span>'
  if(g.type==='GIFT'&&!g.media)return '<span class="motion textgift" data-model="'+i+'" data-seed="'+g.id.slice(0,8)+'" aria-label="'+g.name+'">'+g.name+'</span>'
- const label=g.type==='TON'?fmt(g.value):initials
- return '<span class="motion" role="img" aria-label="'+g.name+'" data-model="'+i+'" data-seed="'+g.id.slice(0,8)+'" data-file="'+(g.media||'')+'" style="--tone:'+parseInt(g.id.slice(0,6),16)%360+'"><span class="stamp"><b>'+label+'</b><i>'+(g.type==='TON'?'TON':g.id.slice(0,5).toUpperCase())+'</i></span></span>'
+ const label=initials
+ return '<span class="motion" role="img" aria-label="'+g.name+'" data-model="'+i+'" data-seed="'+g.id.slice(0,8)+'" data-file="'+(g.media||'')+'" style="--tone:'+parseInt(g.id.slice(0,6),16)%360+'"><span class="stamp"><b>'+label+'</b><i>'+g.id.slice(0,5).toUpperCase()+'</i></span></span>'
 }
 const tile=(i,action='',sub='',on=false)=>'<button data-index="'+i+'" class="tile '+(on?'picked':'')+'" style="--h:'+[212,155,201,269,41][G[i].rarity]+'" '+(action?'data-act="'+action+'"':'')+'>'+pic(i)+'<strong>'+G[i].name+'</strong>'+money(G[i].value)+(sub?'<small>'+sub+'</small>':'')+'</button>'
 const grid=list=>'<div class="grid">'+list.join('')+'</div>'
@@ -48,19 +50,35 @@ function modal(x){
  dialog.innerHTML='<button data-act="close" class="cross" aria-label="Закрыть">×</button>'+x
  if(!dialog.open)dialog.showModal()
 }
+function pending(id){
+ try{if(id)sessionStorage.setItem('cm.pending',id);else sessionStorage.removeItem('cm.pending')}catch{}
+}
 async function request(op,extra={}){
- let response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op,rev:S?.rev,...extra}),signal:AbortSignal.timeout(15000)})
+ const writing=op!=='state'
+ const operationId=writing?Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''):undefined
+ const body=JSON.stringify({auth,guest,op,rev:S?.rev,operationId,...extra})
+ if(writing)pending(operationId)
+ const send=()=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:writing,signal:AbortSignal.timeout(15000)})
+ let response
+ try{response=await send()}catch(error){
+  if(!writing)throw error
+  response=await send() // identical ID and revision on transport failure
+ }
  let r=await response.json()
+ if(writing)pending(null)
  if(!response.ok)throw Error(r.error)
  S=r.state;today=r.today;username=r.name
  if(r.cases){C=r.cases;G=r.gifts}
+ if(r.cases)for(const card of all('.case[data-case]')){
+  const entry=C.find(x=>x.key===card.dataset.case)
+  if(entry?.cost)card.querySelector('.price').innerHTML=coin+fmt(entry.cost)
+ }
  all('.top .amount,.drawer .amount').forEach(el=>el.textContent=fmt(S.balance))
  all('.uname').forEach(el=>el.textContent=username)
  return r.won
 }
 const palette=['#8292b7','#36b889','#29bfff','#a45dff','#ff9e42']
-const amount=v=>new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(v/100)
-const priceTag=v=>'<span class="cash">'+coin+amount(v)+'</span>'
+
 let topGift,featured=[],cursor=0
 function feed(i=Math.floor(Math.random()*G.length)){
  if(!arguments.length&&featured.length)i=featured[cursor++%featured.length]
@@ -69,7 +87,7 @@ function feed(i=Math.floor(Math.random()*G.length)){
  live.unshift(i);live.length=Math.min(9,live.length)
  function card(v,top=false){
   const value=G[v].value
-  let price=((value>=1000?Math.floor(value/10)*10:value)/100).toLocaleString('ru-RU',{minimumFractionDigits:value>=1000?1:2,maximumFractionDigits:value>=1000?1:2})
+  const price=fmt(value)
   return '<button data-act="info:'+v+'" class="'+(top?'best':'event')+'" style="--tint:'+(top?'#ffcd61':palette[G[v].value>=2500?3:2])+'">'+pic(v)+(top?'<b>ТОП ДНЯ</b>':'')+'<span class="cash">'+coin+price+'</span></button>'
  }
  const box=$('.live-empty')
@@ -80,10 +98,20 @@ function feed(i=Math.floor(Math.random()*G.length)){
  if(list.children.length>9)list.lastElementChild.remove()
 }
 function closeDrawer(){drawer.hidden=true;document.body.classList.remove('drawer-open');$('#open-menu').setAttribute('aria-expanded','false')}
+let generation=0
 function navigate(p,back=false){
+ generation++
+ // Cancel only the presentation. Settlement belongs to the server transaction.
+ if(busy?.animating){
+  view.getAnimations({subtree:true}).forEach(a=>a.cancel())
+  busy=false
+ }
  prizes=[];limit=20;$('#msg').hidden=true
  if(page==='cases')scroll=window.scrollY
  closeDrawer();dialog.close();selected=[];shelf='bag';target=-1;n=1;page=p
+ if(p==='case'&&S.lastOpen?.key===c.key&&S.lastOpen.rev===S.rev){
+  prizes=Object.keys(S.lastOpen.drops);n=prizes.length
+ }
  if(p!=='case'&&!titles[p])page='cases'
  if(!back)history.pushState({page,key:c?.key},'')
  render();window.scrollTo(0,page==='cases'?scroll:0)
@@ -97,10 +125,11 @@ const removeIcon=glyph('Убрать','M6 6l12 12M6 18 18 6',17)
 const shuffleIcon=glyph('Перемешать','M3 6h2q2 0 4 3m6 7q1.5 2 3 2h3m-3-3 3 3-3 3M3 18h2q2 0 4-3l6-7q1-2 3-2h3m-3-3 3 3-3 3',17)
 let prizes=[],limit=20
 const rb=(act,label,cl='',off=false)=>'<button type="button" class="rb '+cl+'" data-act="'+act+'" '+(off?'disabled':'')+'>'+label+'</button>'
-const badge=v=>'<span class="rcash">'+coin+fmt(v).replace(/,00$/,'')+'</span>'
-const sumOf=ks=>ks.reduce((s,k)=>s+G[S.bag[k]].value,0)
+const badge=v=>'<span class="rcash">'+coin+fmt(v)+'</span>'
+const modelOf=k=>S.bag[k]??S.lastOpen?.drops[k]
+const sumOf=ks=>ks.reduce((s,k)=>s+G[modelOf(k)].value,0)
 const figure=i=>'<span class="rart" style="--art:'+(G[i].picture?'url(media/'+G[i].picture+')':'none')+'">'+pic(i)+'</span>'
-const card=(i,act,extra='',on=false)=>'<div class="ritem '+(on?'rchosen':'')+'" data-index="'+i+'"><button class="rmain" data-act="'+act+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>'+extra+'</div>'
+const card=(i,act,extra='',on=false)=>'<div data-rarity="'+G[i].rarity+'" class="ritem '+(on?'rchosen':'')+'" data-index="'+i+'"><button class="rmain" aria-label="'+G[i].name+' · '+tiers[G[i].rarity]+' · '+fmt(G[i].value)+'" data-act="'+act+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>'+extra+'</div>'
 const cards=items=>'<div class="rgrid">'+items.join('')+'</div>'
 function inventory(){
  const ks=keys()
@@ -111,34 +140,40 @@ function inventory(){
 function reveal(){
  const count=prizes.length
  return '<div class="rwin" data-count="'+count+'"><strong>Поздравляем'+(count>1?', всё ваше':'')+'!</strong><div>Стоимость: '+badge(sumOf(prizes))+'</div><div class="rwon" data-size="'+count+'">'+prizes.map((k,j)=>{
-  const i=S.bag[k],g=G[i]
+  const i=modelOf(k),g=G[i]
+  if(g.type==='TON')return '<div style="--j:'+j+'">'+figure(i)+'<span>TON</span><strong class="credited">'+(g.value?'Зачислено':'Без начисления')+'</strong></div>'
   return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.type==='GIFT'&&!g.picture?'':g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+coin+fmt(g.value)+'</b>','rsell')+'</div>'
  }).join('')+'</div></div>'
 }
+function openingLabel(){
+ return 'Открыть'+(n>1?' ×'+n:'')+' '+(c.cost?badge(c.cost*n):'бесплатно')
+}
 function casePage(){
- prizes=prizes.filter(k=>k in S.bag)
+ prizes=prizes.filter(k=>k in S.bag||G[S.lastOpen?.drops[k]]?.type==='TON')
+ const sellable=prizes.filter(k=>Object.hasOwn(S.bag,k))
  const low=S.balance<c.cost*n
  return '<article class="rcase"><div class="rhero" style="--glow:'+c.color+'">'+(prizes.length?reveal():'<img class="cover" data-key="'+c.key+'" src="assets/'+c.key+'.webp" alt="'+c.name+'">')+'</div>'+
- '<div class="rctrl">'+(prizes.length?rb('again','Открыть ещё')+rb('sell:'+prizes.join(','),(prizes.length>1?'Продать все':'Продать подарок')+badge(sumOf(prizes)),'ry sellGroup'):
- rb('open','Открыть'+(n>1?' ×'+n:'')+' '+(c.cost?badge(c.cost*n):'бесплатно'),'',low)+rb('instant','Быстрое открытие','ry',low))+
+ '<div class="rctrl">'+(prizes.length?rb('again','Открыть ещё')+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
+ rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low))+
  '<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div></div></article>'+
  '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].reverse().map(i=>card(i,'info:'+i)))
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 // Vertical tracks. Position expressed in pitches remaining before the centreline.
-async function spin(ids,fast=false){
+async function spin(ids,fast=false,epoch=generation){
  const hero=$('.rhero'),scale=matchMedia('(prefers-reduced-motion: reduce)').matches ? .06 : (fast||S.fast ? .24 : 1)
  all('.rctrl button').forEach(el=>el.disabled=true)
  const lanes=ids.map((k,j)=>{
   const lane=document.createElement('div')
   lane.className='rlane'
-  const pool=c.pool.filter(i=>G[i].picture)
+  const pool=c.pool.filter(i=>G[i].picture||G[i].type==='TON')
   if(!pool.length)pool.push(...c.pool)
-  lane.innerHTML='<div class="rbelt">'+Array.from({length:23},(_,p)=>'<div class="rcell">'+pic(p===20?S.bag[k]:pool[(p+7*j)%pool.length])+'</div>').join('')+'</div><i></i>'
+  lane.innerHTML='<div class="rbelt">'+Array.from({length:23},(_,p)=>'<div class="rcell">'+pic(p===20?modelOf(k):pool[(p+7*j)%pool.length])+'</div>').join('')+'</div><i></i>'
   return lane
  })
  const rotor=document.createElement('div')
  rotor.className='rspin'
+ rotor.dataset.count=ids.length
  rotor.append(...lanes)
  // Decode shared local textures before movement instead of loading mid-spin.
  const seen=new Map()
@@ -146,16 +181,25 @@ async function spin(ids,fast=false){
   img.loading='eager'
   if(!seen.has(img.src))seen.set(img.src,img.decode().catch(()=>{}))
  }
- await Promise.race([Promise.all(seen.values()),pause(240)])
+ await Promise.race([Promise.all(seen.values()),pause(400)])
+ if(epoch!==generation)return
+ const spinner=$('.rctrl [aria-busy]')
+ if(spinner){
+  spinner.removeAttribute('aria-busy')
+  spinner.innerHTML=spinner.dataset.act==='instant'?'Быстрое открытие':openingLabel()
+ }
  hero.replaceChildren(rotor)
  await Promise.all(lanes.map(async(lane,j)=>{
   const belt=lane.firstChild
   const winner=belt.children[20]
+  // 19 pitches. Match velocity at the join and reach zero at the centre.
   const motion=belt.animate([
-   {transform:'translate3d(0,-100%,0)'},
-   {transform:'translate3d(0,-2000%,0)'}
-  ],{duration:(3450+j*380)*scale,easing:'cubic-bezier(.27,.68,.56,1)',fill:'forwards'})
+   {transform:'translate3d(0,-100%,0)',offset:0,easing:'cubic-bezier(.33,.22,.67,.56)'},
+   {transform:'translate3d(0,-268%,0)',offset:.035,easing:'cubic-bezier(.28,.99,.57,1)'},
+   {transform:'translate3d(0,-2000%,0)',offset:1}
+  ],{duration:(3450+j*380)*scale,fill:'forwards'})
   await motion.finished
+  if(epoch!==generation)return
   winner.classList.add('rstop')
   lane.classList.add('rland')
  }))
@@ -266,10 +310,10 @@ function upgrade(){
  (list.length>limit?rb('more','Показать ещё','rdim'):'')+
  '<details><summary>Фильтры</summary>'+filters()+'</details><div id="none" hidden>Ничего не найдено</div></section>'
 }
-async function rotateUpgrade(win){
- const ring=$('.rring'),play=$('.rplay button'),sweep=+ring.dataset.pct*3.6
- const position=.12+Math.random()*.76
- const end=win?sweep*position:sweep+(360-sweep)*position
+async function rotateUpgrade(win,epoch=generation){
+ const ring=$('.rring'),play=$('.rplay button')
+ // The angle is the actual server ticket; the half-step avoids an exact boundary.
+ const end=(S.lastUpgrade.ticket+.5)*.036
  const machine=$('.rmachine')
  machine.classList.add('rolling')
  $('.rplay button:last-child').disabled=true
@@ -277,10 +321,11 @@ async function rotateUpgrade(win){
  play.removeAttribute('aria-busy');play.disabled=true;play.textContent='Крутим...'
  $('.rlabel span').textContent='КРУТИМ...'
  // One continuous compositor curve. Keep the pointer visible at rest before revealing.
- const turns=fast?360:1080
+ const turns=fast?360:720
  await $('.rneedle').animate([{transform:'rotate(0deg)'},{transform:'rotate('+(turns+end)+'deg)'}],
-  {duration:ms,easing:'cubic-bezier(.16,.64,.34,1)',fill:'forwards'}).finished
+  {duration:ms,easing:fast?'cubic-bezier(.16,.88,.25,1)':'cubic-bezier(.14,.86,.27,1)',fill:'forwards'}).finished
  await pause(110)
+ if(epoch!==generation)return
  machine.classList.remove('rolling')
  ring.classList.add(win?'rok':'rfail')
  play.textContent=win?'Апгрейд успешно выполнен':'Не повезло'
@@ -327,11 +372,10 @@ function render(){
 
 }
 const reduced=()=>S.fast||matchMedia('(prefers-reduced-motion: reduce)').matches
-function result(ids,fromBag=false){
+function result(ids){
  const v=ids.reduce((a,k)=>a+G[S.bag[k]].value,0)
- const repeat=page==='case'?btn('repeat','Ещё раз '+priceTag(c.cost*n),'blue',S.balance<c.cost*n):''
  const cards=ids.map((k,j)=>'<div style="--j:'+j+'">'+tile(S.bag[k])+(ids.length>1?btn('sell:'+k,'Продать','sell-one'):'')+'</div>').join('')
- modal('<h2>'+(fromBag?'Инвентарь':'Поздравляем!')+'</h2><div class="won prizes">'+cards+'</div>'+hint('Сохранено в инвентаре')+'<div class="after">'+repeat+btn('sell:'+ids.join(','),(ids.length>1?'Продать всё ':'Продать ')+money(v),'soft sell-all')+'</div>'+btn('close','Оставить','keep'))
+ modal('<h2>Поздравляем!</h2><div class="won prizes">'+cards+'</div>'+hint('Сохранено в инвентаре')+'<div class="after">'+btn('sell:'+ids.join(','),(ids.length>1?'Продать всё ':'Продать ')+money(v),'soft sell-all')+'</div>'+btn('close','Оставить','keep'))
 }
 function enable(el,act){
  el.dataset.act=act;el.tabIndex=0;el.setAttribute('role','button')
@@ -359,10 +403,8 @@ document.addEventListener('input',e=>{
  }
  filterItems()
 })
-let deferred
 window.addEventListener('popstate',e=>{
  const state=e.state||{page:'cases'}
- if(busy){deferred=state;return}
  c=C?.find(x=>x.key===state.key)
  if(S)navigate(state.page,true)
 })
@@ -372,9 +414,7 @@ async function run(action){
  case 'menu':drawer.hidden=false;document.body.classList.add('drawer-open');$('#open-menu').setAttribute('aria-expanded','true');return
  case 'hide':return closeDrawer()
  case 'close':
-  if($('.outcome')&&!dialog.open){selected=[];shelf='bag';target=-1;render();return}
   return dialog.close()
- case 'repeat':dialog.close();return run('open')
  case 'go':return navigate(arg)
  case 'back':return history.back()
  case 'case':c=C.find(x=>x.key===arg);return navigate('case')
@@ -426,18 +466,23 @@ async function run(action){
   const control=op==='upgrade'?$('.rplay button'):$('.rctrl [data-act="'+a+'"]')
   if(control){control.disabled=true;control.setAttribute('aria-busy','true');control.innerHTML='<i class="rwait" aria-label="Загрузка"></i>'}
  }
+ const epoch=generation
  const ids=await request(op,payload)
+ if(epoch!==generation){render();return}
+ if(op==='open'||op==='upgrade')busy.animating=true
  dialog.close()
  if(op==='fast'){render();return}
  if(op==='open'){
   await spin(ids,a==='instant')
-  prizes=ids;feed(S.bag[ids[0]]);render()
+  if(epoch!==generation)return
+  prizes=ids;feed(modelOf(ids[0]));render()
   const sale=$('.sellGroup').getBoundingClientRect(),bottom=$('.nav').getBoundingClientRect().top
   if(sale.bottom>bottom-6)window.scrollBy({top:sale.bottom-bottom+10,behavior:reduced()?'instant':'smooth'})
   return
  }
  if(op==='upgrade'){
   await rotateUpgrade(ids.length>0)
+  if(epoch!==generation)return
   if(ids.length)feed(S.bag[ids[0]])
   selected=[];shelf='bag';target=-1;limit=20;render();return
  }
@@ -449,22 +494,35 @@ async function run(action){
 }
 document.addEventListener('click',async e=>{
  const el=e.target.closest('[data-act]')
- if(!el||busy||!S)return
- busy=true
- try{await run(el.dataset.act)}
+ if(!el||!S)return
+ const action=el.dataset.act
+ if(busy){
+  if(/^(back|menu|hide|go:|case:)/.test(action))await run(action)
+  return
+ }
+ const task={animating:false}
+ busy=task
+ try{await run(action)}
  catch(err){
+  if(busy!==task)return
   dialog.close();toast(err.message)
-  try{await request('state');selected=[];render()}catch{}
+  try{await request('state');selected=[];target=-1;render()}catch{}
  }
- finally{
-  busy=false
-  if(deferred){let d=deferred;deferred=null;c=C.find(x=>x.key===d.key);navigate(d.page,true)}
- }
+ finally{if(busy===task)busy=false}
 })
 const credits='<p class="sources">Изображения Telegram · спасибо @GiftChanges и @GiftChangesAPI</p>'
 home.insertAdjacentHTML('beforeend',credits)
 async function start(){
- await request('state')
+ let awaiting
+ try{awaiting=sessionStorage.getItem('cm.pending')}catch{}
+ await Promise.all([request('state'),document.fonts.load('500 16px Geologica','АаЯя0123456789TON').catch(()=>[])])
+ if(awaiting){
+  for(const ms of [120,350,850,1700]){
+   if(S.lastAction?.id===awaiting)break
+   await pause(ms);await request('state')
+  }
+  pending(null)
+ }
  history.replaceState({page:'cases'},'')
  featured=G.map((g,i)=>i).filter(i=>G[i].picture).sort((a,b)=>G[b].value-G[a].value)
  if(featured.length){
@@ -472,7 +530,7 @@ async function start(){
   featured=featured.slice(1)
   for(const id of featured.slice(0,9))feed(id)
  }else for(let j=0;j<9;j++)feed()
- setInterval(()=>{if(!document.hidden&&!busy)feed()},4700)
+ setInterval(()=>{if(!document.hidden&&!busy&&page==='cases')feed()},4700)
  render()
 }
 start().catch(e=>{modal('<h2>Не удалось загрузить</h2><p></p><button class="btn blue" id="retry">Повторить</button>');$('dialog p').textContent=e.message;$('#retry').onclick=()=>location.reload()})

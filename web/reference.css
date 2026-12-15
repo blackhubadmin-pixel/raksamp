@@ -2,7 +2,6 @@
 .recorded:before{background:radial-gradient(ellipse 42% 72% at 0 52%,#12496990,transparent),radial-gradient(ellipse 35% 64% at 100% 50%,#64401f70,transparent),#0b0d1d}
 body.recorded .app:has(#view){max-width:520px}
 .recorded .top{background:#121423}
-.recorded .top .live{display:none}
 .recorded .top .toolbar{height:54px;padding:7px 14px;gap:6px}
 .recorded .top .menubtn,.recorded .top .avatar{width:38px;height:38px}
 .recorded .top .plus{width:26px;height:26px;background:#11263d;border:1px solid #22506b;color:#26a1de;box-shadow:none}
@@ -232,8 +231,6 @@ body.recorded:has(#view.detail):before{background:radial-gradient(ellipse 32% 65
 .recorded #view .title button:has(svg):after{display:none}
 .recorded #view .title button svg{color:#f5f8ff;stroke-width:2.4}
 #view .rctrl .sellGroup .rcash{background:#291e1430;color:#17141e;border:0}
-#view .sellGroup .coin circle{fill:#151523}
-#view .sellGroup .coin path{stroke:#ffcf67}
 #view .rctrl .sellGroup .coin{filter:none}
 #view .rctrl .sellGroup{font-size:clamp(12px,4cqw,15px)}
 #view .rwin .rcash{border-radius:24px;padding:6px 11px;background:#15273d;border:1px solid #203e5b}
@@ -241,10 +238,101 @@ body.recorded:has(#view.detail):before{background:radial-gradient(ellipse 32% 65
 #view .rsell{border-color:#ffd576b0;color:#ffda80;font-weight:550}
 #view .rsell b{background:#0b0c1a66;border-radius:20px}
 #view .rsell .coin,#view .rcash .coin{filter:none}
-#view :is(.rsell,.rcash) .coin circle{fill:#f6f7ff}
-#view :is(.rsell,.rcash) .coin path{stroke:#17223c}
-#view .sellGroup .rcash .coin circle{fill:#171523}
-#view .sellGroup .rcash .coin path{stroke:#ffcf67}
 .rwait{display:block;width:21px;height:21px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:waiting .7s linear infinite}
 @keyframes waiting{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.rwait{animation:none}}
+
+/* Verified Geologica metrics and tabular digits. The nav keeps V4 sizing. */
+body,button,input,select{font-family:Geologica,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+body{font-weight:400}
+.app{min-height:100dvh}
+.coin{color:#229ed9;flex:none}
+.price,.balance,.rcash,.cash,.rsell b,.rlabel,.amount{font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:normal}
+.app .case .price{gap:4px;line-height:1;font-weight:700}
+.app .case .price .coin{width:14px;height:14px}
+.recorded .top .balance{font-weight:500;line-height:1;gap:4px;padding:5px 8px;border:1px solid #229ed940}
+#view .rctrl .rb,#view .rplay button,.recorded #view .title h2{font-weight:600;line-height:1.2}
+#view .rctrl .rcash{font-size:13px;font-weight:700;padding:4px 10px;gap:4px}
+#view .rctrl .rqty button{font-weight:500}
+#view .rcash,#view .rsell b{font-weight:700}
+#view :is(.rsell,.rcash) .coin{color:#f7f9ff}
+#view .sellGroup .rcash .coin{color:#171523}
+#view .rplay button{font-size:clamp(14px,4.45cqw,17px)}
+.rlabel{font-weight:700;letter-spacing:-.045em;line-height:1}
+.rlabel small{font-weight:700;margin-left:3px;color:#9aa4c8;letter-spacing:0}
+.rlabel span{font-weight:500;letter-spacing:.18em;margin-top:8px;line-height:1.2}
+.rinv .rmain{font-weight:500;font-size:12px;line-height:1.3}
+.rinv .ritem>.rmain>span:nth-child(2){min-height:2.6em}
+#view .rinv .rcash{font-size:11px;padding:5px 9px;border-radius:8px;gap:4px}
+#view .rinv .ritem>.rb{font-weight:600;font-size:11px;line-height:1;border-radius:8px}
+.rinv .ritem{border-radius:16px;gap:4px}
+.rinv .rart .motion{width:80%}
+.rinv .rart:before{opacity:.7}
+.rinv .rgrid{gap:9px}
+.rinv .rrow{font-weight:600}
+.rinv .rrow small{flex:none}
+.rart .motion.currency,.rcell .motion.currency,.tile .motion.currency,.live-empty .motion.currency,.stage .motion.currency{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;container-type:inline-size}
+.motion.currency .coin{width:56%;height:auto;aspect-ratio:1}
+.motion.currency b{font-variant-numeric:tabular-nums;font-size:clamp(8px,16cqw,14px)}
+.rwin .credited{display:grid;place-items:center;min-height:34px;font-size:clamp(8px,3cqw,12px);color:#89dbbd;font-weight:500;max-width:100%;overflow-wrap:anywhere}
+.rwon[data-size="5"] .credited{font-size:8px}
+.rwon .currency b{font-size:clamp(8px,19cqw,11px)}
+.rwin .rwon[data-size="1"] .currency b{font-size:16px}
+#view .rwin .rwon .rsell{white-space:nowrap}
+#view .rslot .rcash{line-height:1}
+.rslot.rfilled>button:not(.rb){font-weight:500;line-height:1.3}
+.rslot.rfilled .rart{top:15.5cqw}
+.rslot.rfilled .rart .motion{width:75%}
+#view .rstock .rmain{font-weight:500;line-height:1.3}
+.rstock .rrow{font-weight:600}
+.rolling .rring:after{opacity:1}
+.rmachine:has(.rok,.rfail) .rplay button:first-child{padding-inline:13%;font-size:4cqw;font-weight:500}
+.rmachine:is(:has(.rok,.rfail),.rolling)~:is(.rtabs,.rstock){opacity:.52}
+.rtabs,.rstock{transition:opacity .2s}
+.rslot.rfilled:has(.textgift)>button:not(.rb)>span:nth-child(2){-webkit-line-clamp:4}
+
+/* The PC recording shows broad cards, dark gutters and a narrow gold sight line. */
+.rspin{--pitch:21cqw;gap:0;inset:0;padding:0 2px;background:#0d1020}
+.rspin[data-count="1"]{--pitch:32cqw}
+.rspin[data-count="2"]{--pitch:29cqw}
+.rspin[data-count="4"]{--pitch:18cqw}
+.rspin[data-count="5"]{--pitch:16cqw}
+.rspin .rbelt{height:var(--pitch);top:calc(50% - var(--pitch)/2);contain:layout style}
+.rspin .rlane{background:#ffffff02;box-shadow:inset 0 0 0 1px #ffffff06}
+.rspin .rcell:before{inset:4% 5%;border-radius:5px;background:linear-gradient(180deg,#ffffff06,#ffffff0b)}
+.rspin .rcell .motion{width:calc(var(--pitch)*.8);max-width:88%;background:none}
+.rspin .rland .rstop:before{background:#ffc85730;box-shadow:inset 0 0 0 1px #ffc8570d;animation:landTint .16s ease both}
+.rspin .rlane i{left:0;right:0;background:linear-gradient(90deg,#ffda85a6,#ffdb8d50,#ffda85a6);box-shadow:0 0 6px #ffc85735;pointer-events:none}
+.rspin .rlane i:before,.rspin .rlane:last-child i:after{width:4px;height:4px;top:-1.5px;background:#ffdd95;box-shadow:0 0 4px #ffc857a0}
+.rspin:after{background:linear-gradient(#0d1020 0%,#0d102063 19%,transparent 34% 66%,#0d102063 81%,#0d1020 100%)}
+.rspin .rcell .motion.currency{display:flex}
+.rwin .rwon>div{animation:rshow .28s ease-out calc(var(--j)*80ms) both}
+.rwin .rwon[data-size="1"]>div{animation-delay:0ms}
+@media(prefers-reduced-motion:reduce){.rwin .rwon>div,.rspin .rland .rstop:before{animation:none}}
+#view .rinv .rmain>span:nth-child(2){align-items:start;padding-top:1px;line-height:1.3}
+.rinv .rmain{gap:3px}
+#view .rinv .ritem{padding:7px 8px;gap:4px}
+.rinv .rrow{font-weight:650}
+.rinv .rart .motion{width:82%}
+.rinv .rart:before{opacity:.82}
+.rinv .ritem[data-rarity="4"] .rart:before{opacity:.92}
+.rslot.rfilled .rart{top:17.2cqw}
+.rslot.rfilled>button:not(.rb){padding-bottom:4.15cqw;gap:2.35cqw}
+.rwin .rwon[data-size="2"] .rart{width:20.5cqw}
+.rwin .rwon[data-size="2"]>div{justify-content:center;gap:4px}
+#view .rctrl .rb.ry{background:#ffcc5e}
+#view .rctrl .rqty .rb:not(.rdim),#view .rctrl>.rb:first-child,#view .rplay button:first-child:not(:disabled){background:#229ed9}
+#view .rctrl .rb:active,#view .rplay .rb:active{filter:brightness(.93);transition-duration:.08s}
+.rhead{height:46px;margin-bottom:3px}
+.recorded #view .title{padding-top:6px}
+.recorded #view[data-page=upgrade] .title{padding-top:7px}
+#view .rctrl .rcash{font-size:12px}
+#view .rctrl .rb{letter-spacing:0}
+.rslot.rfilled>button:not(.rb)>span:nth-child(2){position:relative}
+.rmain .rart{flex-shrink:0}
+.rbelt{pointer-events:none}
+.rlabel{font-size:11.2cqw}
+.rwin .rwon .motion.currency,.rcell .motion.currency{display:flex;align-items:center;justify-content:center}
+.rwin .rwon .rart .currency{width:96%}
+#view .rwon[data-size="5"] .credited{font-size:7.7px;line-height:1.2}
+@media(min-width:390px){#view .rinv .rmain{font-size:13px}#view .rinv .rcash{font-size:12px}}

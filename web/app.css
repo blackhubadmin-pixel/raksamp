@@ -15,7 +15,6 @@ button{border:none;background:none;padding:0}
 h2,h3{font-weight:600;line-height:1.24;overflow-wrap:anywhere}
 h2{font-size:21px;margin:10px 0}
 h3{font-size:16px;margin:20px 0 10px}
-.hero{background:radial-gradient(ellipse closest-side,#566ac438,transparent);display:grid;place-items:center;min-height:145px}
 .cover{width:min(43vw,185px);border-radius:15px}
 .btn,input{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin:9px 0;min-height:46px;font-size:14px;font-weight:550;border-radius:12px;padding:10px 13px;color:#f7f9ff;box-shadow:inset 0 1px #ffffff1a,0 6px 14px -10px black}
 .blue{background:linear-gradient(#36b6f0,#229ed9 55%,#1c89bf)}
@@ -53,12 +52,6 @@ dialog::backdrop{background:#040615ca;backdrop-filter:blur(5px)}
 .won .tile:only-child{width:165px}
 .won .tile:only-child strong{font-size:16px}
 #msg{position:fixed;bottom:95px;left:50%;transform:translateX(-50%);background:#333b68;box-shadow:0 6px 24px #0007;padding:12px 20px;border-radius:14px;z-index:150;width:max-content;max-width:90%;font-size:13px}
-.hero{grid-template-columns:minmax(0,1fr)}
-#reels{width:100%;position:relative;overflow:hidden;background:#0e1028;border-radius:16px;padding:8px 0}
-#reels:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#090b1fdb,transparent 30%,transparent 70%,#090b1fdb);box-shadow:inset 0 0 0 1px #ffffff17;border-radius:16px}
-#reels:before{content:"";position:absolute;inset:0;margin:auto;background:#55ccff;width:18px;clip-path:polygon(0 0,100% 0,50% 13px,52% calc(100% - 13px),100% 100%,0 100%,48% calc(100% - 13px),48% 13px);z-index:2}
-.track{display:flex;position:relative;gap:6px;margin:4px 0}
-.track .motion{width:var(--size);height:var(--size);padding:5px;flex:none;border-radius:10px;background:radial-gradient(#41518a,#1e2345)}
 @keyframes appear{from{opacity:0;transform:translateY(8px)}}
 @keyframes prize{from{opacity:0;transform:scale(.7)}70%{transform:scale(1.05)}}
 @media(max-width:355px){.grid{gap:4px}.tile .cash{font-size:10px}.tab{font-size:10px}.drawer{padding-inline:13px}}
@@ -73,17 +66,9 @@ dialog::backdrop{background:#040615ca;backdrop-filter:blur(5px)}
 #view .withdraw{opacity:.55}
 #view .bonus-card h2{margin-top:0}
 #view .tile{content-visibility:auto;contain-intrinsic-size:auto 155px}
-#view .hero+div{margin-top:8px}
 @media(max-width:350px){.tile strong{font-size:10px}.task-icon{display:none}}
 .motion{display:inline-block;position:relative;aspect-ratio:1;isolation:isolate;vertical-align:middle;overflow:hidden}
 .motion>img,.motion>video,.motion>canvas,.motion>span{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .motion[data-playing]>img{opacity:0}
 .motion>span svg{width:100%;height:100%}
 .motion[data-playing=demo]{filter:drop-shadow(0 3px 6px #0003)}
-.track{will-change:transform}
-.track .motion{box-shadow:inset 0 0 0 1px #ffffff18;background:radial-gradient(76% 74% at 50% 70%,#2c5487,#1f2142)}
-.track .motion:nth-child(3n){background:radial-gradient(76% 74% at 50% 70%,#714489,#22203e)}
-.track .motion:nth-child(3n+1){background:radial-gradient(76% 74% at 50% 70%,#21655d,#182039)}
-.track .motion.landed{box-shadow:inset 0 0 0 2px #6ddfff,0 0 16px #2c99f18c}
-#reels:before{background:linear-gradient(#fff,#36cfff 7%,#36cfff33 9%,#36cfff33 91%,#36cfff 93%,#fff)}
-@media(prefers-reduced-motion:reduce){.track{will-change:auto}}

@@ -46,12 +46,36 @@ class TestDemo(AioHTTPTestCase):
             s=(await post(dict(guest=g,op='credit',rev=s['rev'])))['state']
         for c in main.cases:
             d=dict(guest=g,op='open',key=c['key'],n=5,rev=s['rev'])
+            before=s['balance']
             r=await post(d)
             s=r['state']
             self.assertEqual(len(r['won']),5)
-            self.assertTrue(all(s['bag'][i] in c['pool'] for i in r['won']))
-            self.assertEqual(s['balance'],120000)
+            drops=s['lastOpen']['drops']
+            self.assertEqual(list(drops),r['won'])
+            self.assertTrue(all(i in c['pool'] for i in drops.values()))
+            credited=0
+            for key,idx in drops.items():
+                if main.gifts[idx]['type']=='TON':
+                    credited+=main.gifts[idx]['value']
+                    self.assertNotIn(key,s['bag'])
+                else:self.assertEqual(s['bag'][key],idx)
+            self.assertEqual(s['balance'],before+credited)
         await post(d,400)
+        from unittest.mock import patch
+        op=dict(guest=g,op='open',key='DAILY',n=3,rev=s['rev'],operationId=secrets.token_hex(16))
+        with patch.object(main,'draw',side_effect=[1,18,1]):
+            one=await post(op)
+            self.assertEqual(await post(op),one)
+        self.assertEqual(one['state']['balance'],s['balance']+2*main.gifts[1]['value'])
+        self.assertEqual(len(one['state']['bag']),len(s['bag'])+1)
+        s=one['state']
+        await post(dict(guest=g,op='sell',ids=one['won'][:1],rev=s['rev']),400)
+        sale=dict(guest=g,op='sell',ids=one['won'][1:2],rev=s['rev'],operationId=secrets.token_hex(16))
+        sold=await post(sale)
+        self.assertEqual(await post(sale),sold)
+        self.assertEqual(sold['state']['balance'],s['balance']+main.gifts[18]['value'])
+        s=sold['state']
+        await post(op,400)
         k=next(iter(s['bag']))
         await post(dict(guest=g,op='sell',ids=[k,k],rev=s['rev']),400)
         self.assertEqual((await post(dict(guest=g,op='state')))['state'],s)

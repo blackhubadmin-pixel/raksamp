@@ -3,7 +3,7 @@ const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
 const view=$('#view'),home=$('#cases-page'),drawer=$('#drawer'),coin=$('.coin').outerHTML
 const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',leader:'Лидерборд',history:'История операций',admin:'Админ-панель'}
 const tabs=Object.keys(titles).slice(0,3)
-let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false
+let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false,topupCooldown=10800
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
 const tg=window.Telegram?.WebApp
 const auth=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||''
@@ -83,6 +83,8 @@ async function request(op,extra={}){
  isAdmin=r.isAdmin===true
  const adminLink=$('#admin-link');if(adminLink)adminLink.hidden=!isAdmin
  if(r.cases){C=r.cases;G=r.gifts}
+ if(Number.isFinite(r.topupCooldown))topupCooldown=r.topupCooldown
+ updateLiveFeed(r.live)
  if(r.cases)for(const card of all('.case[data-case]')){
   const entry=C.find(x=>x.key===card.dataset.case)
   if(entry?.cost)card.querySelector('.price').innerHTML=entry.category==='deposit'?'За пополнение '+coin+fmt(entry.cost):coin+fmt(entry.cost)
@@ -93,23 +95,27 @@ async function request(op,extra={}){
 }
 const palette=['#8292b7','#36b889','#29bfff','#a45dff','#ff9e42']
 
-let topGift,featured=[],cursor=0
-function feed(i=Math.floor(Math.random()*G.length)){
- if(!arguments.length&&featured.length)i=featured[cursor++%featured.length]
- if(topGift===undefined)topGift=G.reduce((best,g,k)=>Math.abs(g.value-7550)<Math.abs(G[best].value-7550)?k:best,0)
- if(G[i].value>G[topGift].value)topGift=i
- live.unshift(i);live.length=Math.min(9,live.length)
- function card(v,top=false){
-  const value=G[v].value
-  const price=fmt(value)
-  return '<button data-act="info:'+v+'" class="'+(top?'best':'event')+'" style="--tint:'+(top?'#ffcd61':palette[G[v].value>=2500?3:2])+'">'+pic(v)+(top?'<b>ТОП ДНЯ</b>':'')+'<span class="cash">'+coin+price+'</span></button>'
- }
+let liveDay=-1,liveLatest=-1,liveSignature=''
+function updateLiveFeed(snapshot){
+ if(!G||!snapshot||!Array.isArray(snapshot.recent))return
+ const latest=snapshot.recent[0]?.id||0
+ if(snapshot.day<liveDay||latest<liveLatest)return
+ const sig=JSON.stringify([snapshot.day,snapshot.top?.id,snapshot.recent.map(x=>x.id)])
+ if(sig===liveSignature)return
+ liveDay=snapshot.day;liveLatest=latest;liveSignature=sig
  const box=$('.live-empty')
- if(!box.children.length)box.innerHTML=card(topGift,true)+'<div class="events"></div>'
- if(box.firstElementChild.dataset.act!=='info:'+topGift)box.firstElementChild.outerHTML=card(topGift,true)
- const list=box.lastElementChild
- list.insertAdjacentHTML('afterbegin',card(i))
- if(list.children.length>9)list.lastElementChild.remove()
+ if(!box)return
+ function card(event,top=false){
+  const v=event.model
+  if(!G[v])return ''
+  const title={open:'Открытие кейса',upgrade:'Успешный апгрейд',craft:'Крафт'}[event.kind]||'Виртуальный подарок'
+  return '<button data-act="info:'+v+'" data-live-id="'+event.id+'" title="'+title+'" class="'+(top?'best':'event')+'" style="--tint:'+(top?'#ffcd61':palette[event.value>=2500?3:2])+'">'+pic(v)+(top?'<b>ТОП ДНЯ</b>':'')+'<span class="cash">'+coin+fmt(event.value)+'</span></button>'
+ }
+ if(!snapshot.recent.length){box.textContent='Пока нет событий';return}
+ const previous=box.querySelector('.events')
+ const oldScroll=previous?.scrollLeft||0
+ box.innerHTML=(snapshot.top?card(snapshot.top,true):'')+'<div class="events">'+snapshot.recent.map(e=>card(e)).join('')+'</div>'
+ const events=box.querySelector('.events');if(events&&oldScroll)events.scrollLeft=oldScroll
 }
 function closeDrawer(){drawer.hidden=true;document.body.classList.remove('drawer-open');$('#open-menu').setAttribute('aria-expanded','false')}
 let generation=0
@@ -162,10 +168,10 @@ function reveal(){
 const depositCase=()=>c?.category==='deposit'
 const depositClaimed=()=>Boolean(S.depositClaims?.includes(c?.key))
 const depositEligible=()=>!depositClaimed()&&(S.maxTopup||0)>=c.cost
-const topupRemaining=()=>Math.max(0,(S.lastTopupAt||0)+3600-Math.floor(Date.now()/1000)-serverOffset)
-const topupTime=()=>{const t=topupRemaining();return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
+const topupRemaining=()=>Math.max(0,(S.lastTopupAt||0)+topupCooldown-Math.floor(Date.now()/1000)-serverOffset)
+const topupTime=()=>{const t=topupRemaining();return String(Math.floor(t/3600)).padStart(2,'0')+':'+String(Math.floor(t/60)%60).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
 function depositModal(){
- return modal('<h2>Виртуальное пополнение</h2>'+money(S.balance)+hint('Без оплаты и вывода. Одно пополнение до 500 TON каждые 60 минут.')+
+ return modal('<h2>Виртуальное пополнение</h2>'+money(S.balance)+hint('Без оплаты и вывода. Одно пополнение до 500 виртуальных TON каждые 3 часа.')+
  '<input id="topup-amount" inputmode="decimal" value="500" aria-label="Сумма виртуального пополнения" style="width:100%;padding:12px;border-radius:10px;border:1px solid #ffffff24;background:#0b0d1c;color:inherit;font:inherit">'+
  '<p class="hint" id="topup-clock">'+(topupRemaining()?'Следующее пополнение через '+topupTime():'Пополнение доступно')+'</p>'+
  btn('credit','Пополнить виртуальный баланс','blue',topupRemaining()>0))
@@ -585,7 +591,7 @@ async function run(action){
  if(op==='open'){
   await spin(ids,a==='instant')
   if(epoch!==generation)return
-  prizes=ids;feed(modelOf(ids[0]));render()
+  prizes=ids;render()
   const sale=$('.sellGroup').getBoundingClientRect(),bottom=$('.nav').getBoundingClientRect().top
   if(sale.bottom>bottom-6)window.scrollBy({top:sale.bottom-bottom+10,behavior:reduced()?'instant':'smooth'})
   return
@@ -593,13 +599,12 @@ async function run(action){
  if(op==='upgrade'){
   await rotateUpgrade(ids.length>0)
   if(epoch!==generation)return
-  if(ids.length)feed(S.bag[ids[0]])
   selected=[];shelf='bag';target=-1;limit=20;render();return
  }
  if(op==='craft'&&!reduced())await $('.stage').animate([{transform:'scale(1)'},{transform:'scale(.84)',filter:'brightness(2)'},{transform:'scale(1)'}],{duration:680}).finished
  selected=[];shelf='bag';target=-1;render()
  if(remaining.length)return result(remaining)
- if(ids.length){feed(S.bag[ids[0]]);result(ids)}
+ if(ids.length){result(ids)}
  else if(a!=='fast')toast(a==='sell'?'Продано за виртуальные GRAM':'Готово')
 }
 document.addEventListener('click',async e=>{
@@ -623,13 +628,15 @@ document.addEventListener('click',async e=>{
 const credits='<p class="sources">Изображения Telegram · спасибо @GiftChanges и @GiftChangesAPI</p>'
 home.insertAdjacentHTML('beforeend',credits)
 async function syncLive(){
- if(!S||busy||syncPending||document.hidden)return
+ if(!S||syncPending||document.hidden)return
  syncPending=true
  const rev=S.rev
  try{
   const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op:'sync'}),signal:AbortSignal.timeout(8000)})
   if(!response.ok)return
   const r=await response.json()
+  updateLiveFeed(r.live)
+  if(Number.isFinite(r.topupCooldown))topupCooldown=r.topupCooldown
   if(busy||S.rev!==rev||r.state.rev<rev)return
   if(Number.isFinite(r.serverTime))serverOffset=r.serverTime-Math.floor(Date.now()/1000)
   isAdmin=r.isAdmin===true;$('#admin-link').hidden=!isAdmin
@@ -671,13 +678,6 @@ async function start(){
   pending(null)
  }
  history.replaceState({page:'cases'},'')
- featured=G.map((g,i)=>i).filter(i=>G[i].picture).sort((a,b)=>G[b].value-G[a].value)
- if(featured.length){
-  topGift=featured[0]
-  featured=featured.slice(1)
-  for(const id of featured.slice(0,9))feed(id)
- }else for(let j=0;j<9;j++)feed()
- setInterval(()=>{if(!document.hidden&&!busy&&page==='cases')feed()},4700)
  setInterval(syncLive,2000)
  setInterval(updateTopupClock,1000)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLive()})

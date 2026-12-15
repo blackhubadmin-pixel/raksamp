@@ -490,7 +490,6 @@ enable($('.balance'),'deposit')
 enable($('#open-menu'),'menu')
 all('[data-page]').forEach(el=>enable(el,'go:'+el.dataset.page))
 all('[data-close]').forEach(el=>el.dataset.act='hide')
-$('.drawer-links').insertAdjacentHTML('beforeend',['profile','inventory','catalog','history','friends','promo','tasks'].map(p=>go(p)).join(''))
 $('.drawer-links').insertAdjacentHTML('beforeend','<button id="admin-link" hidden class="drawer-link" data-act="go:admin" type="button"><i class="side-icon teal">'+glyph('Админ-панель','M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z M9 12l2 2 4-4')+'</i><span>Админ-панель</span><b>›</b></button>')
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')closeDrawer()

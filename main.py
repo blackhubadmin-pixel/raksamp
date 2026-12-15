@@ -299,10 +299,14 @@ async def bot():
                 return body['result']
         async def show_menu(chat_id):
             text='🎁 <b>CaseMint Studio</b>\n\nОткрой приложение, чтобы посмотреть коллекцию и виртуальный баланс.\n\nВиртуальные предметы и средства. Без реальных платежей и вывода.'
-            markup={'inline_keyboard':[[dict(text='Открыть CaseMint',web_app=dict(url=url))],[dict(text='Мой баланс',callback_data='menu:balance'),dict(text='Помощь',callback_data='menu:help')]]}
+            markup={'inline_keyboard':[[dict(text='Открыть CaseMint',web_app=dict(url=url))]]}
             row=db.execute('SELECT message_id FROM bot_menus WHERE chat_id=?',(str(chat_id),)).fetchone()
             message_id=row[0] if row else None
             if message_id:
+                try:
+                    await call('unpinChatMessage',chat_id=chat_id,message_id=message_id)
+                except RuntimeError:
+                    pass  # Only remove the previously recorded bot menu pin.
                 try:
                     await call('editMessageText',chat_id=chat_id,message_id=message_id,text=text,parse_mode='HTML',reply_markup=markup)
                 except RuntimeError as e:
@@ -312,10 +316,7 @@ async def bot():
                 message_id=sent['message_id']
                 with db:
                     db.execute('INSERT OR REPLACE INTO bot_menus VALUES (?,?)',(str(chat_id),message_id))
-            try:
-                await call('pinChatMessage',chat_id=chat_id,message_id=message_id,disable_notification=True)
-            except RuntimeError:
-                pass  # Telegram may not permit pinning; inline menu still works.
+
         offset=0
         ready=False
         while True:

@@ -1,8 +1,9 @@
 'use strict'
 const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
 const view=$('#view'),home=$('#cases-page'),drawer=$('#drawer'),coin=$('.coin').outerHTML
-const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',leader:'Лидерборд',history:'История операций'}
+const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',leader:'Лидерборд',history:'История операций',admin:'Админ-панель'}
 const tabs=Object.keys(titles).slice(0,3)
+let isAdmin=false,adminPlayer=null,adminId=''
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
 const auth=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||''
 let guest=''
@@ -68,6 +69,8 @@ async function request(op,extra={}){
  if(writing)pending(null)
  if(!response.ok)throw Error(r.error)
  S=r.state;today=r.today;username=r.name
+ isAdmin=r.isAdmin===true
+ const adminLink=$('#admin-link');if(adminLink)adminLink.hidden=!isAdmin
  if(r.cases){C=r.cases;G=r.gifts}
  if(r.cases)for(const card of all('.case[data-case]')){
   const entry=C.find(x=>x.key===card.dataset.case)
@@ -344,8 +347,79 @@ function game(){
  const slots=Array.from({length:3},(_,j)=>selected[j]?pic(S.bag[selected[j]]):'<span>+</span>').join('')
  return panel('<div class="stage">'+slots+'<b>›</b>'+(valid?pic(G.indexOf(result)):'<span>?</span>')+'</div>'+heading(valid?'Результат · '+result.name:'Выберите три подарка')+btn('play','Создать','blue',!valid))+heading('Инвентарь')+listing('bag')
 }
+const adminEsc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
+async function adminRequest(op,extra={}){
+ const response=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op,telegramId:op==='find'?adminId:adminPlayer.telegramId,rev:adminPlayer?.rev,...extra}),signal:AbortSignal.timeout(15000)})
+ const result=await response.json()
+ if(!response.ok){
+  if(response.status===403){isAdmin=false;$('#admin-link').hidden=true}
+  throw Error(result.error||'Ошибка запроса')
+ }
+ return result
+}
+function adminBody(){
+ if(!isAdmin)return hint('Нет доступа')
+ const p=adminPlayer
+ const modelOptions=G.map((g,i)=>g.type==='GIFT'?'<option value="'+i+'">'+adminEsc(g.name)+' · '+fmt(g.value)+'</option>':'').join('')
+ const items=p?Object.entries(p.bag).reverse().map(([k,i])=>{
+  const g=G[i];if(!g)return ''
+  return '<div class="admin-item">'+(g.picture?'<img loading="lazy" src="media/'+adminEsc(g.picture)+'" alt="">':'')+'<div><strong>'+adminEsc(g.name)+'</strong><small>'+fmt(g.value)+'</small></div>'+btn('adminremove:'+k,'Удалить','soft')+'</div>'
+ }).join(''):''
+ return '<div class="admin-panel">'+panel(heading('Поиск пользователя')+'<label for="admin-id">Telegram ID</label><input id="admin-id" inputmode="numeric" autocomplete="off" placeholder="Например, 123456789" value="'+adminEsc(adminId)+'">'+btn('adminfind','Найти'))+
+ (p?panel('<div class="admin-target"><strong>ID '+adminEsc(p.telegramId)+'</strong><small>Виртуальные средства и предметы</small></div>'+heading('Баланс')+'<div class="admin-balance">'+money(p.balance)+'</div><label for="admin-amount">Сумма в единицах баланса</label><input id="admin-amount" inputmode="decimal" placeholder="0,00"><div class="admin-actions">'+btn('adminadd','Выдать')+btn('adminsubtract','Списать','soft')+'</div>'+btn('adminclear','Обнулить баланс','soft'))+
+ panel(heading('Выдать подарок')+'<label for="admin-model">Модель из каталога</label><input id="admin-filter" placeholder="Поиск по названию" autocomplete="off"><select id="admin-model" aria-label="Модель подарка">'+modelOptions+'</select>'+btn('admingift','Выдать подарок'))+
+ panel(heading('Инвентарь · '+Object.keys(p.bag).length)+(items||hint('Подарков нет'))):hint('Введите ID пользователя, который уже открыл Mini App.'))+'</div>'
+}
+async function runAdmin(a,arg){
+ if(!isAdmin)throw Error('Нет доступа')
+ if(a==='adminfind'){
+  adminId=$('#admin-id').value.trim()
+  adminPlayer=null
+  try{adminPlayer=await adminRequest('find')}finally{if(page==='admin')render()}
+  return
+ }
+ if(!adminPlayer)throw Error('Сначала найдите пользователя')
+ let op,extra={}
+ if(a==='adminadd'||a==='adminsubtract'){
+  const raw=$('#admin-amount').value.trim().replace(',','.')
+  if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(raw))throw Error('Введите корректную сумму')
+  const [whole,fraction='']=raw.split('.')
+  extra.amount=Number(whole)*100+Number(fraction.padEnd(2,'0'))
+  if(extra.amount<=0)throw Error('Введите сумму больше нуля')
+  op=a==='adminadd'?'add_balance':'subtract_balance'
+ }else if(a==='adminclear'){op='clear_balance'}
+ else if(a==='admingift'){
+  const raw=$('#admin-model').value
+  if(raw==='')throw Error('Выберите подарок')
+  extra.model=Number(raw);op='add_gift'
+ }else if(a==='adminremove'){extra.item=arg;op='remove_gift'}
+ else throw Error('Неизвестная операция')
+ const label={add_balance:'Выдать '+fmt(extra.amount),subtract_balance:'Списать '+fmt(extra.amount),clear_balance:'Обнулить баланс',add_gift:'Выдать подарок',remove_gift:'Удалить подарок'}[op]
+ if(!window.confirm(label+' пользователю '+adminPlayer.telegramId+'?'))return
+ try{
+  adminPlayer=await adminRequest(op,extra)
+  await request('state')
+  if(page==='admin'){render();toast('Изменения сохранены')}
+ }catch(e){
+  adminPlayer=null
+  throw e
+ }
+}
+document.head.insertAdjacentHTML('beforeend','<style>.admin-panel .bonus-card{padding:16px;display:grid;gap:12px}.admin-panel .bonus-card h3{margin:0}.admin-panel label,.admin-panel small{font-size:12px;color:#9aa4c8;display:block}.admin-panel input,.admin-panel select{width:100%;min-width:0;background:#0b0d1c;border:1px solid #ffffff24;border-radius:10px;padding:12px;color:#f7f9ff;font:inherit;font-size:14px}.admin-panel .btn{width:100%;margin:0}.admin-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.admin-balance{font-size:24px;font-weight:700}.admin-target{display:grid;gap:4px;padding-bottom:10px;border-bottom:1px solid #ffffff15}.admin-item{display:flex;align-items:center;gap:8px;border-top:1px solid #ffffff15;padding-top:10px}.admin-item img{width:46px;height:46px;object-fit:contain;flex:none}.admin-item div{min-width:0;flex:1;overflow-wrap:anywhere;font-size:12px}.admin-item .btn{width:auto;flex:none;font-size:11px;padding:8px}.admin-panel .hint{margin:0}</style>')
+document.addEventListener('input',e=>{
+ if(e.target.id!=='admin-filter')return
+ const q=e.target.value.trim().toLocaleLowerCase()
+ const select=$('#admin-model')
+ select.replaceChildren()
+ G.forEach((g,i)=>{
+  if(g.type==='GIFT'&&g.name.toLocaleLowerCase().includes(q)){
+   const opt=document.createElement('option');opt.value=String(i);opt.textContent=g.name+' · '+fmt(g.value);select.append(opt)
+  }
+ })
+})
 function body(){
  switch(page){
+ case 'admin':return adminBody()
  case 'case':return casePage()
  case 'profile':return profile()
  case 'inventory':return inventory()
@@ -388,6 +462,7 @@ enable($('#open-menu'),'menu')
 all('[data-page]').forEach(el=>enable(el,'go:'+el.dataset.page))
 all('[data-close]').forEach(el=>el.dataset.act='hide')
 $('.drawer-links').insertAdjacentHTML('beforeend',['profile','inventory','catalog','history','friends','promo','tasks'].map(p=>go(p)).join(''))
+$('.drawer-links').insertAdjacentHTML('beforeend','<button id="admin-link" hidden class="drawer-link" data-act="go:admin" type="button"><i class="side-icon teal">'+glyph('Админ-панель','M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z M9 12l2 2 4-4')+'</i><span>Админ-панель</span><b>›</b></button>')
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')closeDrawer()
  if(e.key==='Enter'&&e.target.matches('[role=button]:not(button)'))e.target.click()
@@ -410,12 +485,13 @@ window.addEventListener('popstate',e=>{
 })
 async function run(action){
  const [a,arg]=action.split(':')
+ if(a.startsWith('admin'))return runAdmin(a,arg)
  switch(a){
  case 'menu':drawer.hidden=false;document.body.classList.add('drawer-open');$('#open-menu').setAttribute('aria-expanded','true');return
  case 'hide':return closeDrawer()
  case 'close':
   return dialog.close()
- case 'go':return navigate(arg)
+ case 'go':if(arg==='admin'&&!isAdmin)return toast('Нет доступа');return navigate(arg)
  case 'back':return history.back()
  case 'case':c=C.find(x=>x.key===arg);return navigate('case')
  case 'deposit':return modal('<h2>Виртуальный баланс</h2>'+money(S.balance)+hint('Только виртуальные GRAM. Без оплаты, переводов и вывода.')+btn('credit','Добавить 100 GRAM'))

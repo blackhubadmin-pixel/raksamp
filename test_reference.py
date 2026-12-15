@@ -3,7 +3,25 @@ import sys,os,subprocess,tempfile,time,urllib.request
 from playwright.sync_api import sync_playwright
 base='http://127.0.0.1:8420/'
 with tempfile.TemporaryDirectory() as d:
- p=subprocess.Popen([sys.executable,'main.py'],env=dict(os.environ,BOT_TOKEN='',ALLOW_GUEST='1',HOST='127.0.0.1',PORT='8420',DB_PATH=d+'/db'))
+ # Isolated fixtures for both sides of the threshold. No fixture mode in the app.
+ script="""import main
+from unittest.mock import patch
+rolls=iter([0,9999])
+# Choose the same two illustrated models as the uploaded mobile clip for screenshots.
+sample=iter([269,9,18,269,9])
+draw=main.draw
+def fixture_draw(c):
+    if c['key']=='RABOTYAGIN':
+        return next(sample)
+    return draw(c)
+main.draw=fixture_draw
+original=main.secrets.randbelow
+def test_roll(n):
+    return next(rolls) if n==10000 else original(n)
+with patch.object(main.secrets,'randbelow',test_roll):
+    main.web.run_app(main.app,host='127.0.0.1',port=8420,access_log=None)
+"""
+ p=subprocess.Popen([sys.executable,'-c',script],env=dict(os.environ,BOT_TOKEN='',ALLOW_GUEST='1',HOST='127.0.0.1',PORT='8420',DB_PATH=d+'/db'))
  try:
   for i in range(60):
    try:urllib.request.urlopen(base);break
@@ -54,6 +72,8 @@ with tempfile.TemporaryDirectory() as d:
    t.screenshot(path='screens/spin.png')
    t.wait_for_function('!busy')
    shot('triple')
+   assert ev("all('.rsell .coin').length===3")
+   assert ev("""$(".sellGroup .rcash").textContent===fmt(sumOf(prizes)).replace(/,00$/, "")""")
    print('stops',ev('stops.map(([t,d,i])=>[t-rollStart,d,i])'),flush=True)
    assert ev("stops.length===3&&stops.every(([t,d,i],j)=>d<1&&i===S.bag[prizes[j]])")
    t.wait_for_timeout(400)
@@ -63,6 +83,8 @@ with tempfile.TemporaryDirectory() as d:
    t.wait_for_timeout(400)
    hit('.rsell')
    assert ev('prizes.length===1')
+   ev("$('#msg').hidden=true")
+   shot('single')
    hit('.rctrl .ry')
    assert ev('prizes.length===0&&keys().length===3')
    ev("navigate('inventory')")
@@ -74,7 +96,7 @@ with tempfile.TemporaryDirectory() as d:
    a('shelf:target')
    ev("$('.rtabs').scrollIntoView({block:'center',behavior:'instant'})")
    shot('targets')
-   hit('.rstock .rmain')
+   hit('.rstock [data-index="354"] .rmain')
    ev("window.scrollTo({top:0,behavior:'instant'})")
    shot('upgrade')
    t.click('[data-act=play]')
@@ -154,10 +176,28 @@ with tempfile.TemporaryDirectory() as d:
    t.set_viewport_size(dict(width=360,height=720))
    ev("navigate('upgrade');S.bag={a:18};choose('a');target=354;render()")
    shot('pair')
+   assert ev("$('.rring').dataset.bp==='6800'")
+   ev("window.scrollTo(0,320)")
+   shot('slots')
+   ev("navigate('upgrade')")
+   shot('empty-upgrade')
    ev("navigate('inventory');S.bag={a:63,b:446};render()")
    shot('pairbag')
    ev("S.balance=0;c=C.find(x=>x.key==='RABOTYAGIN');navigate('case')")
    assert t.locator('[data-act=open]').is_disabled()
+   ev('navigate("cases")')
+   style='''()=>all('.nav,.nav .tab,.nav svg').map(el=>{const s=getComputedStyle(el);return [s.width,s.height,s.fontSize,s.gap,s.borderRadius]})'''
+   original=ev(style)
+   ev("navigate('case');c=C.find(x=>x.key==='RABOTYAGIN');S.bag={gift:490};prizes=['gift'];render()")
+   assert ev("$('.rwon .textgift').innerText.includes('РАБОТЯГИНА')")
+   ev("navigate('craft');S.bag={a:18,b:9,c:269};render()")
+   for k in ('a','b','c'):a('pick:'+k)
+   assert ev("!document.querySelector('[data-act=play]').disabled")
+   for page in ['case','upgrade','craft','inventory','profile','catalog','history','bonus','friends','tasks','leader','promo']:
+    ev('(p)=>navigate(p)',page)
+    assert ev(style)==original,page
+    assert ev("!/(демо|demo)/i.test(document.body.innerText)"),page
+    if page=='profile':assert t.locator('.simnote:visible').count()==1
    print(errors,flush=True)
    assert not errors
    b.close()

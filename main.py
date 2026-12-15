@@ -51,6 +51,21 @@ def identify(data):
 def fresh():
     return dict(balance=50000,bag={},log=[],opens=0,sales=0,points=0,claimed=[],day='',friends=0,fast=False,rev=0,steps={})
 
+def draw(case):
+    ticket=secrets.randbelow(sum(case['weights']))
+    for i,weight in zip(case['pool'],case['weights']):
+        if ticket<weight:
+            return i
+        ticket-=weight
+    raise RuntimeError('Invalid case weights')
+
+def upgrade_bp(value,goal):
+    # Basis points. Integer rounding is identical to the UI, including ties.
+    check(0<value<goal,'Выберите подарок с ненулевой ценой и более дорогую цель')
+    if 95*value>=goal:
+        return 100*((190*value+goal)//(2*goal))
+    return max(1,(19000*value+goal)//(2*goal))
+
 def change(s,d):
     op=d['op']
     old=s['balance']
@@ -72,10 +87,8 @@ def change(s,d):
         n=d['n']
         check(c and type(n)==int and n in (1,2,3,4,5))
         check(s['balance']>=n*c['cost'],'Недостаточно виртуальных GRAM')
-        seq=c['sequence']
-        pos=s['steps'].get(c['key'],0)
-        for j in range(n):add(seq[(pos+j)%len(seq)])
-        s['steps'][c['key']]=(pos+n)%len(seq)
+        for _ in range(n):
+            add(draw(c))
         s['opens']+=n
         title=c['name']+' × '+str(n)
     elif op=='sell':
@@ -90,9 +103,11 @@ def change(s,d):
         check(isinstance(ids,list) and len(ids)==1 and ids[0] in s['bag'])
         source=s['bag'][ids[0]]
         check(v>gifts[source]['value'],'Выберите цель дороже исходного подарка')
+        threshold=upgrade_bp(gifts[source]['value'],v)
+        check(d.get('chanceBp',threshold)==threshold,'Цена изменилась. Выберите подарки заново')
         turn=s.get('upgrades',0)
         s['upgrades']=turn+1
-        if turn%2==0:
+        if secrets.randbelow(10000)<threshold:
             take(1)
             add(i)
             title='Успешный апгрейд'
@@ -108,11 +123,11 @@ def change(s,d):
         return []
     elif op=='credit':
         s['balance']+=10000
-        title='Демо-пополнение'
+        title='Пополнение виртуального баланса'
     elif op=='friend':
-        check(s['friends']<3,'Все демо-друзья добавлены')
+        check(s['friends']<3,'Все друзья добавлены')
         s['friends']+=1
-        title='Новый демо-друг'
+        title='Новый друг'
     elif op=='daily':
         today=datetime.now(timezone.utc).date().isoformat()
         check(s['day']!=today,'Бонус уже получен')
@@ -121,7 +136,7 @@ def change(s,d):
         title='Ежедневный бонус'
     elif op in ('promo','opens','sales'):
         check(op not in s['claimed'],'Уже активировано')
-        if op=='promo':check(d['code'].strip().upper()=='DEMO','Неверный код')
+        if op=='promo':check(d['code'].strip().upper()in ('DEMO','MINT'),'Неверный код')
         else:check(s[op]>0,'Задание ещё не выполнено')
         s['claimed'].append(op)
         s['balance']+=1000 if op=='promo' else 200
@@ -164,13 +179,13 @@ async def bot():
         while True:
             try:
                 if not ready:
-                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='Демо',web_app=dict(url=url)))
+                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='Открыть',web_app=dict(url=url)))
                     ready=True
                 for event in await call('getUpdates',offset=offset,timeout=25,allowed_updates=['message']):
                     offset=event['update_id']+1
                     m=event.get('message',{})
                     if m.get('chat',{}).get('type')=='private' and m.get('text','').startswith(('/start','/help','/play')):
-                        await call('sendMessage',chat_id=m['chat']['id'],text='Независимая демоверсия • 500 виртуальных GRAM на старте. Подарки без стоимости. Платежей и вывода нет. Промокод DEMO.',reply_markup={'inline_keyboard':[[dict(text='Открыть демо',web_app=dict(url=url))]]})
+                        await call('sendMessage',chat_id=m['chat']['id'],text='На старте 500 виртуальных GRAM. Платежей и вывода нет. Промокод MINT.',reply_markup={'inline_keyboard':[[dict(text='Открыть приложение',web_app=dict(url=url))]]})
             except Exception as e:
                 print('Bot API:',type(e).__name__, 'Проверьте токен, домен и отсутствие webhook',flush=True)
                 await asyncio.sleep(6)

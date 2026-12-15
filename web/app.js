@@ -89,6 +89,12 @@ function navigate(p,back=false){
  render();window.scrollTo(0,page==='cases'?scroll:0)
 }
 function caseName(c){return c.key==='RABOTYAGIN'?'Rabotyagin':c.key==='BLACKANDWHITE'?'BLACK and WHITE':c.name}
+const glyph=(name,d,size=20)=>'<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="'+name+'" role="img"><path d="'+d+'"/></svg>'
+const pointer='<svg viewBox="0 0 30 28" aria-hidden="true"><defs><linearGradient id="needleGold" x2="0" y2="1"><stop stop-color="#fff1be"/><stop offset=".58" stop-color="#ffd36c"/><stop offset="1" stop-color="#e7a839"/></linearGradient></defs><path fill="url(#needleGold)" d="M12.5 2Q15-.6 17.5 2L29 14Q31 19 26 19H21V23Q21 27 17 27H13Q9 27 9 23V19H4Q-1 19 1 14Z"/></svg>'
+const bolt='<svg width="20" height="20" viewBox="0 0 24 24" aria-label="Быстрая анимация" role="img"><path fill="currentColor" d="M10 1h6.3c1.7 0 2.4 1.1 1.7 2.8L15.5 10H19c1.5 0 2.2 1.6 1.2 2.8l-9.3 10c-1.1 1.1-2.9.4-2.6-1.3L10 14H5.7c-1.6 0-2.3-1.4-1.7-2.8L7.7 3Q8.4 1 10 1"/></svg>'
+const addIcon=glyph('Выбрать','M5 12h14M12 5v14',24)
+const removeIcon=glyph('Убрать','M6 6l12 12M6 18 18 6',17)
+const shuffleIcon=glyph('Перемешать','M3 6h2q2 0 4 3m6 7q1.5 2 3 2h3m-3-3 3 3-3 3M3 18h2q2 0 4-3l6-7q1-2 3-2h3m-3-3 3 3-3 3',17)
 let prizes=[],limit=20
 const rb=(act,label,cl='',off=false)=>'<button type="button" class="rb '+cl+'" data-act="'+act+'" '+(off?'disabled':'')+'>'+label+'</button>'
 const badge=v=>'<span class="rcash">'+coin+fmt(v).replace(/,00$/,'')+'</span>'
@@ -104,16 +110,16 @@ function inventory(){
 }
 function reveal(){
  const count=prizes.length
- return '<div class="rwin"><strong>Поздравляем'+(count>1?', всё ваше':'')+'!</strong><div>Стоимость: '+badge(sumOf(prizes))+'</div><div class="rwon" data-size="'+count+'">'+prizes.map((k,j)=>{
+ return '<div class="rwin" data-count="'+count+'"><strong>Поздравляем'+(count>1?', всё ваше':'')+'!</strong><div>Стоимость: '+badge(sumOf(prizes))+'</div><div class="rwon" data-size="'+count+'">'+prizes.map((k,j)=>{
   const i=S.bag[k],g=G[i]
-  return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+fmt(g.value)+'</b>','rsell')+'</div>'
+  return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.type==='GIFT'&&!g.picture?'':g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+coin+fmt(g.value)+'</b>','rsell')+'</div>'
  }).join('')+'</div></div>'
 }
 function casePage(){
  prizes=prizes.filter(k=>k in S.bag)
  const low=S.balance<c.cost*n
  return '<article class="rcase"><div class="rhero" style="--glow:'+c.color+'">'+(prizes.length?reveal():'<img class="cover" data-key="'+c.key+'" src="assets/'+c.key+'.webp" alt="'+c.name+'">')+'</div>'+
- '<div class="rctrl">'+(prizes.length?rb('again','Открыть ещё')+rb('sell:'+prizes.join(','),'Продать все','ry'):
+ '<div class="rctrl">'+(prizes.length?rb('again','Открыть ещё')+rb('sell:'+prizes.join(','),(prizes.length>1?'Продать все':'Продать подарок')+badge(sumOf(prizes)),'ry sellGroup'):
  rb('open','Открыть'+(n>1?' ×'+n:'')+' '+(c.cost?badge(c.cost*n):'бесплатно'),'',low)+rb('instant','Быстрое открытие','ry',low))+
  '<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div></div></article>'+
  '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].reverse().map(i=>card(i,'info:'+i)))
@@ -134,13 +140,21 @@ async function spin(ids,fast=false){
  const rotor=document.createElement('div')
  rotor.className='rspin'
  rotor.append(...lanes)
+ // Decode shared local textures before movement instead of loading mid-spin.
+ const seen=new Map()
+ for(const img of rotor.querySelectorAll('img')){
+  img.loading='eager'
+  if(!seen.has(img.src))seen.set(img.src,img.decode().catch(()=>{}))
+ }
+ await Promise.race([Promise.all(seen.values()),pause(240)])
  hero.replaceChildren(rotor)
- rotor.querySelectorAll('img').forEach(im=>im.loading='eager')
- const curve=[[0,19],[.06,16.3],[.17,11.8],[.29,8],[.42,5],[.55,2.85],[.67,1.32],[.75,.58],[.82,.26],[.89,.09],[.96,.012],[1,0]]
  await Promise.all(lanes.map(async(lane,j)=>{
   const belt=lane.firstChild
   const winner=belt.children[20]
-   const motion=belt.animate(curve.map(([offset,left])=>({offset,transform:'translate3d(0,'+((left-20)*100)+'%,0)'})),{duration:(3450+j*380)*scale,fill:'forwards'})
+  const motion=belt.animate([
+   {transform:'translate3d(0,-100%,0)'},
+   {transform:'translate3d(0,-2000%,0)'}
+  ],{duration:(3450+j*380)*scale,easing:'cubic-bezier(.27,.68,.56,1)',fill:'forwards'})
   await motion.finished
   winner.classList.add('rstop')
   lane.classList.add('rland')
@@ -153,13 +167,13 @@ function friends(){
  el.querySelector('.stats-grid b').textContent=S.friends
  el.querySelector('.withdraw').textContent='Вывод недоступен'
  el.querySelector('.earnings b').textContent='0,00'
- el.querySelector('.action-row').innerHTML=btn('friend','Добавить демо-друга','blue',S.friends>=3)
+ el.querySelector('.action-row').innerHTML=btn('friend','Добавить друга','blue',S.friends>=3)
  el.querySelector('p').textContent='Локальный пример. Сообщения и приглашения не отправляются.'
  return el.outerHTML+['Алиса','Марк','Мира'].slice(0,S.friends).map(x=>'<div class="entry">'+x+'<small>Присоединился</small></div>').join('')
 }
 function promo(){
  const el=$('#bonus-page .promo-card').cloneNode(true)
- el.querySelector('p').textContent='Код DEMO добавит 10 виртуальных GRAM.'
+ el.querySelector('p').textContent='Код MINT добавит 10 виртуальных GRAM.'
  el.querySelector('.action-row').outerHTML='<input id="code" maxlength="24" placeholder="Введите код" aria-label="Промокод">'+btn('promo',S.claimed.includes('promo')?'Активирован':'Активировать','blue',S.claimed.includes('promo'))
  return el.outerHTML
 }
@@ -174,8 +188,8 @@ function tasks(){
  return el.outerHTML
 }
 let shelf='bag'
-const wide=matchMedia('(min-width:350px)')
-wide.addEventListener('change',()=>{if(page==='upgrade'&&!busy)render()})
+
+
 function filters(){
  return '<div class="filters"><input type="search" id="search" placeholder="Поиск модели" aria-label="Поиск"><select id="sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="up">Сначала дешевле</option><option value="down">Сначала дороже</option><option value="az">По названию</option></select><select id="tier" aria-label="Редкость"><option value="">Любая редкость</option>'+tiers.map((x,r)=>'<option value="'+r+'">'+x+'</option>').join('')+'</select><label><input id="pictured" type="checkbox">С изображением</label></div>'
 }
@@ -211,7 +225,7 @@ function filterItems(){
 }
 function profile(){
  const k=keys()
- return '<section class="identity"><div class="portrait"></div><h2 class="uname"></h2>'+money(S.balance)+'<div class="figures">'+[[S.opens,'Открытия'],[S.upgrades||0,'Апгрейды'],[S.points,'Очки']].map(([v,t])=>'<div><strong>'+v+'</strong>'+t+'</div>').join('')+'</div></section>'+
+ return '<section class="identity"><div class="portrait"></div><h2 class="uname"></h2><small class="simnote">Независимая симуляция · без реальных платежей</small>'+money(S.balance)+'<div class="figures">'+[[S.opens,'Открытия'],[S.upgrades||0,'Апгрейды'],[S.points,'Очки']].map(([v,t])=>'<div><strong>'+v+'</strong>'+t+'</div>').join('')+'</div></section>'+
  inventory()+go('inventory','Все подарки')+
  '<div class="actions">'+['history','catalog','bonus','leader'].map(p=>go(p)).join('')+'</div>'+quick()
 }
@@ -229,36 +243,50 @@ function desired(){
  const pivot=list.findIndex(i=>G[i].value>=v*1.3)
  return pivot>0?list.slice(pivot).concat(list.slice(0,pivot)):list
 }
+// Exact integer threshold mirrored by main.upgrade_bp and checked by the server.
+function upgradeBp(value,goal){
+ if(!value||!(goal>value))return 0
+ return 95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
+}
 function upgrade(){
  const src=S.bag[selected[0]],v=G[src]?.value||0
- const pct=target>=0&&src!=null?Math.max(1,Math.round(v*95/G[target].value)):0
+ const bp=upgradeBp(v,G[target]?.value),pct=bp/100
  const left=shelf==='bag',list=left?keys():desired()
  const slot=(i,which)=>'<div class="rslot '+(G[i]?'rfilled':'')+'">'+
- (G[i]?rb('clear:'+which,'×','rclear')+'<button data-act="slot:'+which+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>':
- '<button data-act="slot:'+which+'"><b>+</b>Выберите подарок<br>из инвентаря'+(which==='target'?'<br>сервиса':'')+'</button>')+'</div>'
+ (G[i]?rb('clear:'+which,removeIcon,'rclear')+'<button data-act="slot:'+which+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>':
+ '<button data-act="slot:'+which+'"><b>'+addIcon+'</b>Выберите подарок<br>из инвентаря'+(which==='target'?'<br>сервиса':'')+'</button>')+'</div>'
  const tag=left?'Ваш инвентарь':'Желаемый подарок'
- return '<section class="rmachine"><div class="rring" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle"></div><div class="rlabel">'+pct+'<small>%</small><span>ШАНС</span></div></div>'+
- '<div class="rplay">'+rb('play','Начать апгрейд','',src==null||target<0)+rb('fast','<svg width="20" height="20" viewBox="0 0 20 20" aria-label="Быстрая анимация"><path fill="currentColor" d="M7 1h8l-3 7h5L7 20l1-9H3z"/></svg>',S.fast?'ry':'rdim')+'</div></section>'+
+ return '<section class="rmachine"><div class="rring" data-bp="'+bp+'" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle">'+pointer+'</div><div class="rlabel">'+String(pct).replace('.',',')+'<small>%</small><span>ШАНС</span></div></div>'+
+ '<div class="rplay">'+rb('play','Начать апгрейд','',!bp)+rb('fast',bolt,S.fast?'ry':'rdim')+'</div></section>'+
  '<div class="rslots">'+slot(src,'bag')+slot(target,'target')+'</div>'+
  '<div class="rtabs">'+['bag','target'].map((k,j)=>rb('shelf:'+k,j?'Желаемый подарок':'Ваш инвентарь',shelf===k?'ractive':'rdim')).join('')+'</div>'+
  '<section class="rstock"><div class="rrow">'+tag+'<small>'+Math.min(limit,list.length)+'</small></div>'+
- (left?'':'<div class="rmults">'+[2,3,5].map(x=>rb('factor:'+x,'×'+x,'rdim',!v)).join('')+rb('factor:mix','<svg width="17" height="17" viewBox="0 0 20 20"><path stroke="currentColor" fill="none" stroke-width="1.8" d="M2 5h3l10 10h3m-4-4 4 4-4 4M2 15h3L15 5h3m-4-4 4 4-4 4"/></svg>','rdim',!v)+'</div>')+
+ (left?'':'<div class="rmults">'+[2,3,5].map(x=>rb('factor:'+x,'×'+x,'rdim',!v)).join('')+rb('factor:mix',shuffleIcon,'rdim',!v)+'</div>')+
  (list.length?cards(list.slice(0,limit).map(k=>card(left?S.bag[k]:k,(left?'pick:':'target:')+k,'',left?selected.includes(k):target===k))):left?empty():hint('Нет подарков дороже выбранного'))+
  (list.length>limit?rb('more','Показать ещё','rdim'):'')+
  '<details><summary>Фильтры</summary>'+filters()+'</details><div id="none" hidden>Ничего не найдено</div></section>'
 }
 async function rotateUpgrade(win){
  const ring=$('.rring'),play=$('.rplay button'),sweep=+ring.dataset.pct*3.6
- const end=win?sweep*.65:sweep+(360-sweep)*.67
+ const position=.12+Math.random()*.76
+ const end=win?sweep*position:sweep+(360-sweep)*position
+ const machine=$('.rmachine')
+ machine.classList.add('rolling')
+ $('.rplay button:last-child').disabled=true
  const fast=S.fast,ms=matchMedia('(prefers-reduced-motion: reduce)').matches?120:fast?950:1850
- play.disabled=true;play.textContent='Крутим...'
+ play.removeAttribute('aria-busy');play.disabled=true;play.textContent='Крутим...'
  $('.rlabel span').textContent='КРУТИМ...'
- const motion=fast?[[0,0],[.045,.21],[.09,.405],[.14,.656],[.18,.75],[.22,.84],[.31,.926],[.44,.975],[.7,.997],[1,1]]:[[0,0],[.05,.24],[.14,.59],[.2,.81],[.3,.945],[.47,.997],[1,1]]
- await $('.rneedle').animate(motion.map(([offset,v])=>({offset,transform:'rotate('+(v*(end+(fast?0:720)))+'deg)'})),{duration:ms,fill:'forwards'}).finished
+ // One continuous compositor curve. Keep the pointer visible at rest before revealing.
+ const turns=fast?360:1080
+ await $('.rneedle').animate([{transform:'rotate(0deg)'},{transform:'rotate('+(turns+end)+'deg)'}],
+  {duration:ms,easing:'cubic-bezier(.16,.64,.34,1)',fill:'forwards'}).finished
+ await pause(110)
+ machine.classList.remove('rolling')
  ring.classList.add(win?'rok':'rfail')
  play.textContent=win?'Апгрейд успешно выполнен':'Не повезло'
- $('.rlabel').innerHTML=win?'<b>✓</b>Апгрейд успешно<br>выполнен':'<b>×</b>Неудача,<br>попробуйте ещё раз'
- $('.rslot').classList.remove('rfilled');$('.rslot').innerHTML='<button><b>+</b>Выберите подарок<br>из инвентаря</button>'
+ $('.rlabel').innerHTML=win?'<b>'+glyph('Успех','M5 12l5 5L20 7',25)+'</b>Апгрейд успешно<br>выполнен':'<b>'+glyph('Неудача','M4 4l16 16M20 4 4 20',25)+'</b>Неудача,<br>попробуйте ещё раз'
+ $('.rslot').classList.remove('rfilled');$('.rslot').innerHTML='<button><b>'+addIcon+'</b>Выберите подарок<br>из инвентаря</button>'
+ $('.rslot').querySelector('button').disabled=true
  await pause(1550)
 }
 
@@ -282,7 +310,7 @@ function body(){
  case 'friends':return friends()
  case 'promo':return promo()
  case 'tasks':return tasks()
- case 'leader':return $('#leader-page').innerHTML+hint('Демо-рейтинг · 10 очков за открытие или действие в режиме')+[['Мира',450],['Марк',310],['Алиса',90],['Вы',S.points]].sort((a,b)=>b[1]-a[1]).map(([x,y],j)=>'<div class="entry '+(x==='Вы'?'sel':'')+'">'+(j+1)+'. '+x+'<b>'+y+'</b></div>').join('')
+ case 'leader':return $('#leader-page').innerHTML+hint('Рейтинг · 10 очков за открытие или действие в режиме')+[['Мира',450],['Марк',310],['Алиса',90],['Вы',S.points]].sort((a,b)=>b[1]-a[1]).map(([x,y],j)=>'<div class="entry '+(x==='Вы'?'sel':'')+'">'+(j+1)+'. '+x+'<b>'+y+'</b></div>').join('')
  default:return game()
  }
 }
@@ -293,6 +321,7 @@ function render(){
  if(!home.hidden){view.replaceChildren();return}
  view.innerHTML='<div class="title"><button data-act="back" aria-label="Назад">‹</button><h2>'+(page==='case'?caseName(c):titles[page])+'</h2></div>'+body()
  
+ if(page==='upgrade'||page==='case')$('.title button').innerHTML=glyph('Назад','M15 5l-7 7 7 7',18)
  all('.uname').forEach(el=>el.textContent=username)
  if($('.portrait'))$('.portrait').textContent=username.slice(0,1).toUpperCase()
 
@@ -349,12 +378,12 @@ async function run(action){
  case 'go':return navigate(arg)
  case 'back':return history.back()
  case 'case':c=C.find(x=>x.key===arg);return navigate('case')
- case 'deposit':return modal('<h2>Демо-баланс</h2>'+money(S.balance)+hint('Только виртуальные GRAM. Без оплаты, переводов и вывода.')+btn('credit','Добавить 100 GRAM'))
+ case 'deposit':return modal('<h2>Виртуальный баланс</h2>'+money(S.balance)+hint('Только виртуальные GRAM. Без оплаты, переводов и вывода.')+btn('credit','Добавить 100 GRAM'))
  case 'info':return modal('<div class="won">'+tile(+arg)+'</div>'+hint(tiers[G[+arg].rarity])+btn('close','Понятно'))
  case 'item':return giftMenu(arg)
- case 'use':navigate('upgrade');choose(arg);return render()
+ case 'use':if(!G[S.bag[arg]].value)return toast('Выберите подарок с ненулевой ценой');navigate('upgrade');choose(arg);return render()
  case 'combine':navigate('craft');selected=[arg];return render()
- case 'withdraw':return toast('Вывод недоступен в независимом демо')
+ case 'withdraw':return toast('Вывод недоступен')
  case 'sellall':return modal('<h2>Продать все подарки?</h2>'+badge(sumOf(keys()))+btn('allconfirmed','Продать все')+btn('close','Отмена','soft'))
  case 'allconfirmed':
   for(const slice=keys();slice.length;)await request('sell',{ids:slice.splice(0,100)})
@@ -371,6 +400,7 @@ async function run(action){
   if(a==='slot')$('.rtabs').scrollIntoView({block:'center',behavior:'smooth'})
   return
  case 'pick':
+  if(page==='upgrade'&&!G[S.bag[arg]].value)return toast('Выберите подарок с ненулевой ценой')
   if(selected.includes(arg)){selected=selected.filter(k=>k!==arg);target=-1}
   else if(page==='upgrade')choose(arg)
   else if(selected.length<3)selected.push(arg)
@@ -391,13 +421,20 @@ async function run(action){
 
  const op=a==='play'?page:a==='instant'?'open':a
  const remaining=a==='sell'&&dialog.open&&$('.prizes')?all('.prizes .sell-one').map(el=>el.dataset.act.split(':')[1]).filter(k=>!arg.split(',').includes(k)):[]
- const payload=op==='open'?{n,key:c.key}:a==='play'?{ids:selected,target}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
+ const payload=op==='open'?{n,key:c.key}:a==='play'?{ids:selected,target,...(op==='upgrade'?{chanceBp:+$('.rring').dataset.bp}:{})}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
+ if(op==='upgrade'||op==='open'){
+  const control=op==='upgrade'?$('.rplay button'):$('.rctrl [data-act="'+a+'"]')
+  if(control){control.disabled=true;control.setAttribute('aria-busy','true');control.innerHTML='<i class="rwait" aria-label="Загрузка"></i>'}
+ }
  const ids=await request(op,payload)
  dialog.close()
  if(op==='fast'){render();return}
  if(op==='open'){
   await spin(ids,a==='instant')
-  prizes=ids;feed(S.bag[ids[0]]);render();return
+  prizes=ids;feed(S.bag[ids[0]]);render()
+  const sale=$('.sellGroup').getBoundingClientRect(),bottom=$('.nav').getBoundingClientRect().top
+  if(sale.bottom>bottom-6)window.scrollBy({top:sale.bottom-bottom+10,behavior:reduced()?'instant':'smooth'})
+  return
  }
  if(op==='upgrade'){
   await rotateUpgrade(ids.length>0)

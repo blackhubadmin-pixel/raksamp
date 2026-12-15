@@ -30,6 +30,7 @@ db.execute('PRAGMA journal_mode=WAL')
 db.execute('CREATE TABLE IF NOT EXISTS players (uid TEXT PRIMARY KEY, data TEXT NOT NULL)')
 db.execute('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, granted_by TEXT NOT NULL)')
 db.execute('CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL)')
+db.execute('CREATE TABLE IF NOT EXISTS bot_menus (chat_id TEXT PRIMARY KEY, message_id INTEGER NOT NULL)')
 db.commit()
 owners={x.strip() for x in os.getenv('OWNER_IDS','').split(',') if re.fullmatch('[1-9][0-9]{0,15}',x.strip())}
 
@@ -294,17 +295,54 @@ async def bot():
         async def call(method,**data):
             async with session.post('https://api.telegram.org/bot'+token+'/'+method,json=data) as r:
                 body=await r.json()
-                if not body['ok']: raise RuntimeError(r.status)
+                if not body['ok']: raise RuntimeError(str(body.get('description',r.status)))
                 return body['result']
+        async def show_menu(chat_id):
+            text='🎁 <b>CaseMint Studio</b>\n\nОткрой приложение, чтобы посмотреть коллекцию и виртуальный баланс.\n\nВиртуальные предметы и средства. Без реальных платежей и вывода.'
+            markup={'inline_keyboard':[[dict(text='Открыть CaseMint',web_app=dict(url=url))],[dict(text='Мой баланс',callback_data='menu:balance'),dict(text='Помощь',callback_data='menu:help')]]}
+            row=db.execute('SELECT message_id FROM bot_menus WHERE chat_id=?',(str(chat_id),)).fetchone()
+            message_id=row[0] if row else None
+            if message_id:
+                try:
+                    await call('editMessageText',chat_id=chat_id,message_id=message_id,text=text,parse_mode='HTML',reply_markup=markup)
+                except RuntimeError as e:
+                    if 'message is not modified' not in str(e).lower(): message_id=None
+            if message_id is None:
+                sent=await call('sendMessage',chat_id=chat_id,text=text,parse_mode='HTML',reply_markup=markup)
+                message_id=sent['message_id']
+                with db:
+                    db.execute('INSERT OR REPLACE INTO bot_menus VALUES (?,?)',(str(chat_id),message_id))
+            try:
+                await call('pinChatMessage',chat_id=chat_id,message_id=message_id,disable_notification=True)
+            except RuntimeError:
+                pass  # Telegram may not permit pinning; inline menu still works.
         offset=0
         ready=False
         while True:
             try:
                 if not ready:
-                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='Открыть',web_app=dict(url=url)))
+                    await call('setChatMenuButton',menu_button=dict(type='web_app',text='CaseMint',web_app=dict(url=url)))
+                    await call('setMyCommands',commands=[dict(command='start',description='Открыть меню CaseMint'),dict(command='play',description='Открыть приложение'),dict(command='help',description='Помощь')])
                     ready=True
-                for event in await call('getUpdates',offset=offset,timeout=25,allowed_updates=['message']):
+                for event in await call('getUpdates',offset=offset,timeout=25,allowed_updates=['message','callback_query']):
                     offset=event['update_id']+1
+                    callback=event.get('callback_query')
+                    if callback:
+                        data=callback.get('data')
+                        chat=callback.get('message',{}).get('chat',{})
+                        sender=str(callback.get('from',{}).get('id',''))
+                        answer='Откройте меню в личном чате с ботом.'
+                        if chat.get('type')=='private' and str(chat.get('id'))==sender:
+                            if data=='menu:balance':
+                                row=db.execute('SELECT data FROM players WHERE uid=?',('t'+sender,)).fetchone()
+                                if row:
+                                    value=json.loads(row[0])['balance']
+                                    answer=f'Виртуальный баланс: {value/100:.2f} TON'
+                                else: answer='Сначала откройте приложение.'
+                            elif data=='menu:help':
+                                answer='Откройте CaseMint. Все средства и подарки виртуальные. Пополнение до 500 TON раз в час.'
+                        await call('answerCallbackQuery',callback_query_id=callback['id'],text=answer,show_alert=True)
+                        continue
                     m=event.get('message',{})
                     parts=m.get('text','').split()
                     cmd=parts[0].split('@')[0] if parts else ''
@@ -328,8 +366,8 @@ async def bot():
                                 admin_log('t'+sender,uid,cmd,{})
                         await call('sendMessage',chat_id=m['chat']['id'],text=answer)
                         continue
-                    if m.get('chat',{}).get('type')=='private' and m.get('text','').startswith(('/start','/help','/play')):
-                        await call('sendMessage',chat_id=m['chat']['id'],text='На старте 500 виртуальных GRAM. Платежей и вывода нет. Промокод MINT.',reply_markup={'inline_keyboard':[[dict(text='Открыть приложение',web_app=dict(url=url))]]})
+                    if m.get('chat',{}).get('type')=='private' and cmd in ('/start','/help','/play'):
+                        await show_menu(m['chat']['id'])
             except Exception as e:
                 print('Bot API:',type(e).__name__, 'Проверьте токен, домен и отсутствие webhook',flush=True)
                 await asyncio.sleep(6)

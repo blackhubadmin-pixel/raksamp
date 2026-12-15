@@ -5,7 +5,8 @@ const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',pro
 const tabs=Object.keys(titles).slice(0,3)
 let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
-const auth=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||''
+const tg=window.Telegram?.WebApp
+const auth=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||''
 let guest=''
 if(!auth){
  try{guest=localStorage.demoKey|| (localStorage.demoKey=Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join(''))}catch{}
@@ -16,8 +17,17 @@ function telegram(event,data={}){
  else if(window.external?.notify) window.external.notify(JSON.stringify(obj))
  else if(parent!==window)parent.postMessage(JSON.stringify(obj),'https://web.telegram.org')
 }
-telegram('web_app_ready')
-telegram('web_app_expand')
+// Keep Telegram's native expanded header (close and overflow menu).
+if(tg&&auth){
+ try{tg.ready();tg.expand()}catch{}
+ try{if(tg.isVersionAtLeast('8.0')&&tg.isFullscreen)tg.exitFullscreen()}catch{}
+ try{tg.setHeaderColor(tg.isVersionAtLeast('6.9')?'#111428':'bg_color')}catch{}
+ try{tg.setBackgroundColor('#070914')}catch{}
+ try{tg.BackButton.hide()}catch{}
+}else if(auth){
+ telegram('web_app_ready')
+ telegram('web_app_expand')
+}
 const fmt=v=>(v/100).toFixed(2).replace('.',',')
 const money=v=>'<span class="cash">'+coin+fmt(v)+'</span>'
 const btn=(a,label,style='blue',disabled=false)=>'<button class="btn '+style+'" data-act="'+a+'" '+(disabled?'disabled':'')+'>'+label+'</button>'

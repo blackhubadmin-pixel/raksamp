@@ -381,3 +381,9 @@ html.tg-fullscreen .drawer-wrap{top:var(--mini-header-space);bottom:var(--mini-f
 html.tg-fullscreen .drawer-wrap .drawer{padding-top:16px;padding-bottom:20px;overscroll-behavior:contain}
 html.tg-fullscreen dialog{position:fixed;inset:calc(var(--mini-header-space) + 8px) max(8px,var(--mini-right)) calc(var(--mini-footer-space) + 8px) max(8px,var(--mini-left));margin:auto;max-height:min(85dvh,calc(100dvh - var(--mini-header-space) - var(--mini-footer-space) - 16px));max-width:calc(100vw - var(--mini-left) - var(--mini-right) - 16px);overscroll-behavior:contain}
 html.tg-fullscreen #msg{bottom:calc(80px + var(--mini-footer-space))}
+
+/* Shared active-user count, directly below the LIVE feed. */
+#cases-page .online-strip{display:flex;align-items:center;gap:6px;width:max-content;max-width:100%;margin:0 0 8px;padding:5px 10px;border:1px solid #4ade8026;border-radius:9px;background:#172b2866;color:#aab8d9;font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}
+.online-strip .online-indicator{width:7px;height:7px;background:#4ade80;border-radius:50%;box-shadow:0 0 8px #4ade8070;flex:none}
+.online-strip #online-count{font-size:12px;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700}
+.online-strip .online-caption{color:#8e9bbd}

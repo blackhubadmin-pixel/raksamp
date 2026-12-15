@@ -337,16 +337,26 @@ body{font-weight:400}
 #view .rwon[data-size="5"] .credited{font-size:7.7px;line-height:1.2}
 @media(min-width:390px){#view .rinv .rmain{font-size:13px}#view .rinv .rcash{font-size:12px}}
 
-/* Consistent gift card geometry across catalog, case, inventory and upgrade. */
-#view .rgrid,#view .grid{grid-auto-rows:1fr;align-items:stretch}
-#view .rgrid>.ritem{min-width:0;height:100%;min-height:0;box-sizing:border-box}
-#view .rgrid>.ritem>.rmain{display:grid;grid-template-rows:auto 2.8em auto;align-content:start;justify-items:center;align-items:center;gap:5px;width:100%;flex:1}
-#view .rgrid>.ritem>.rmain>.rart{width:100%;aspect-ratio:1;min-width:0}
-#view .rgrid>.ritem>.rmain>span:nth-child(2){height:2.8em;min-height:0;max-height:2.8em;line-height:1.35;padding:0 2px;text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;align-self:start}
-#view .rgrid>.ritem>.rmain>.rcash{align-self:end;justify-self:center;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
-#view .grid>.tile{height:100%;min-width:0;display:grid;grid-template-rows:auto 2.8em auto;justify-items:center;align-items:center;align-content:start;gap:5px;content-visibility:visible;contain-intrinsic-size:none}
-#view .grid>.tile>strong{height:2.8em;min-height:0;max-height:2.8em;margin:0;padding:0 2px;line-height:1.35;text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-#view .grid>.tile>.cash{margin:0;align-self:end;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Compact, consistent gift cards; no percentage row or stretched grid tracks. */
+#view .rgrid,#view .grid{grid-auto-rows:auto;align-items:stretch}
+#view .rgrid>.ritem{min-width:0;height:auto;min-height:0;box-sizing:border-box;padding:10px 6px;gap:5px}
+#view .rgrid>.ritem>.rmain{display:grid;grid-template-rows:clamp(74px,25vw,120px) 2.7em auto;align-content:start;justify-items:center;align-items:center;gap:4px;width:100%;flex:0 0 auto;min-height:0;height:auto}
+#view .rgrid>.ritem>.rmain>.rart{width:100%;height:100%;min-width:0;min-height:0;aspect-ratio:auto;display:grid;place-items:center}
+#view .rgrid>.ritem>.rmain>span:nth-child(2){height:2.7em;min-height:0;max-height:2.7em;line-height:1.3;padding:0 2px;text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;align-self:center}
+#view .rgrid>.ritem>.rmain>.rcash{align-self:center;justify-self:center;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+#view .grid>.tile{height:auto;min-width:0;display:grid;grid-template-rows:clamp(60px,19vw,96px) 2.7em auto;justify-items:center;align-items:center;align-content:start;gap:4px;content-visibility:visible;contain-intrinsic-size:none}
+#view .grid>.tile>strong{height:2.7em;min-height:0;max-height:2.7em;margin:0;padding:0 2px;line-height:1.3;text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+#view .grid>.tile>.cash{margin:0;align-self:center;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+#view .rgrid .rart .motion,#view .grid>.tile>.motion{width:100%;height:100%;max-width:100%;max-height:100%;min-width:0;min-height:0;aspect-ratio:auto;display:grid;place-items:center;overflow:hidden}
+#view .rgrid .rart .motion :is(img,video,canvas,svg),#view .grid>.tile>.motion :is(img,video,canvas,svg){display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+#view .rgrid .rart .motion.currency b,#view .grid>.tile>.motion.currency b{display:none}
+#view .rgrid .rart .motion.currency .ton-gift-art,#view .grid>.tile>.motion.currency .ton-gift-art{width:100%;height:100%;max-height:100%;object-fit:contain}
+.case-odds-details{margin:8px 0 6px;color:#aab8d9;font-size:11px;text-align:left}
+.case-odds-details summary{cursor:pointer;padding:7px 4px;line-height:1.4}
+.case-odds-details .hint{font-size:11px;margin:6px 0}
+.odds-list{max-height:240px;overflow:auto;padding:0 6px}
+.odds-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid #ffffff0d}
+.odds-row b{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:500}
 .motion .asset-fallback{display:none}
 .motion.asset-failed .asset-fallback{display:grid;place-items:center;max-width:100%;text-align:center;white-space:normal;overflow-wrap:anywhere}
 .motion.asset-failed .supplied-image{display:none!important}

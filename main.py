@@ -28,7 +28,16 @@ dbpath.parent.mkdir(parents=True,exist_ok=True)
 db=sqlite3.connect(dbpath)
 db.execute('PRAGMA journal_mode=WAL')
 db.execute('CREATE TABLE IF NOT EXISTS players (uid TEXT PRIMARY KEY, data TEXT NOT NULL)')
+db.execute('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, granted_by TEXT NOT NULL)')
+db.execute('CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL)')
 db.commit()
+owners={x.strip() for x in os.getenv('OWNER_IDS','').split(',') if re.fullmatch('[1-9][0-9]{0,15}',x.strip())}
+
+def is_admin(uid):
+    return uid.startswith('t') and (uid[1:] in owners or db.execute('SELECT 1 FROM admins WHERE uid=?',(uid,)).fetchone() is not None)
+
+def admin_log(actor,target,action,detail):
+    db.execute('INSERT INTO admin_audit(at,actor,target,action,detail) VALUES (?,?,?,?,?)',(int(time.time()),actor,target,action,json.dumps(detail,ensure_ascii=False)))
 
 def check(ok,msg='Проверьте выбор'):
     if not ok: raise ValueError(msg)
@@ -171,8 +180,10 @@ async def api(req):
                 db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT data FROM players WHERE uid=?',(uid,)).fetchone()
             s=json.loads(row[0]) if row else fresh()
-            out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat())
+            out=dict(name=name,state=s,today=datetime.now(timezone.utc).date().isoformat(),isAdmin=is_admin(uid))
             if d['op']=='state':
+                if uid.startswith('t') and not row:
+                    db.execute('INSERT OR IGNORE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
                 out.update(cases=cases,gifts=gifts)
             else:
                 opid=d.get('operationId')
@@ -192,6 +203,65 @@ async def api(req):
     except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
         return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)
 
+async def admin_api(req):
+    try:
+        check(req.content_type=='application/json')
+        d=await req.json()
+        actor,_=identify(d)
+        if not is_admin(actor):
+            return web.json_response({'error':'Нет доступа'},status=403)
+        target=d.get('telegramId','')
+        check(isinstance(target,str) and re.fullmatch('[1-9][0-9]{0,15}',target),'Введите Telegram ID')
+        uid='t'+target
+        op=d.get('op')
+        with db:
+            if op!='find': db.execute('BEGIN IMMEDIATE')
+            check(is_admin(actor),'Нет доступа')
+            row=db.execute('SELECT data FROM players WHERE uid=?',(uid,)).fetchone()
+            if not row:
+                return web.json_response({'error':'Пользователь не найден. Он должен открыть Mini App.'},status=404)
+            s=json.loads(row[0])
+            if op!='find':
+                check(type(d.get('rev'))==int and d['rev']==s['rev'],'Данные изменились. Найдите пользователя заново.')
+                before=s['balance']
+                detail={}
+                if op in ('add_balance','subtract_balance'):
+                    amount=d.get('amount')
+                    check(type(amount)==int and 0<amount<=10000000000,'Некорректная сумма')
+                    if op=='subtract_balance':
+                        check(amount<=s['balance'],'Недостаточно виртуального баланса')
+                        amount=-amount
+                    s['balance']+=amount
+                    detail={'delta':amount}
+                elif op=='clear_balance':
+                    s['balance']=0
+                    detail={'delta':-before}
+                elif op=='add_gift':
+                    i=d.get('model')
+                    check(type(i)==int and 0<=i<len(gifts) and gifts[i]['type']=='GIFT','Выберите виртуальный подарок')
+                    k=secrets.token_hex(8)
+                    while k in s['bag']: k=secrets.token_hex(8)
+                    s['bag'][k]=i
+                    detail={'item':k,'model':i}
+                elif op=='remove_gift':
+                    k=d.get('item')
+                    check(isinstance(k,str) and k in s['bag'],'Подарок не найден')
+                    detail={'item':k,'model':s['bag'].pop(k)}
+                else:
+                    raise ValueError('Неизвестная операция')
+                labels={'add_balance':'Начисление','subtract_balance':'Списание','clear_balance':'Обнуление баланса','add_gift':'Выдача подарка','remove_gift':'Удаление подарка'}
+                title='Администратор · '+labels[op]
+                if 'model' in detail: title+=' · '+gifts[detail['model']]['name']
+                s['log']=[[int(time.time()),title,s['balance']-before]]+s['log'][:199]
+                s['rev']+=1
+                s['lastAction']={}
+                db.execute('UPDATE players SET data=? WHERE uid=?',(json.dumps(s,ensure_ascii=False),uid))
+                admin_log(actor,uid,op,detail)
+            out={'telegramId':target,'balance':s['balance'],'bag':s['bag'],'rev':s['rev']}
+        return web.json_response(out,headers={'Cache-Control':'no-store'})
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError):
+        return web.json_response({'error':'Некорректный запрос или данные изменились. Обновите поиск.'},status=400)
+
 async def bot():
     async with ClientSession(timeout=ClientTimeout(total=45)) as session:
         async def call(method,**data):
@@ -209,6 +279,28 @@ async def bot():
                 for event in await call('getUpdates',offset=offset,timeout=25,allowed_updates=['message']):
                     offset=event['update_id']+1
                     m=event.get('message',{})
+                    parts=m.get('text','').split()
+                    cmd=parts[0].split('@')[0] if parts else ''
+                    if m.get('chat',{}).get('type')=='private' and cmd in ('/setadmin','/deladmin'):
+                        sender=str(m.get('from',{}).get('id',''))
+                        if sender not in owners:
+                            answer='Команда доступна только владельцу.'
+                        elif len(parts)!=2 or not re.fullmatch('[1-9][0-9]{0,15}',parts[1]):
+                            answer='Формат: '+cmd+' TELEGRAM_ID'
+                        elif parts[1] in owners:
+                            answer='Права владельца управляются через OWNER_IDS.'
+                        else:
+                            uid='t'+parts[1]
+                            with db:
+                                if cmd=='/setadmin':
+                                    db.execute('INSERT OR IGNORE INTO admins VALUES (?,?)',(uid,'t'+sender))
+                                    answer='Администратор назначен: '+parts[1]
+                                else:
+                                    db.execute('DELETE FROM admins WHERE uid=?',(uid,))
+                                    answer='Права администратора отозваны: '+parts[1]
+                                admin_log('t'+sender,uid,cmd,{})
+                        await call('sendMessage',chat_id=m['chat']['id'],text=answer)
+                        continue
                     if m.get('chat',{}).get('type')=='private' and m.get('text','').startswith(('/start','/help','/play')):
                         await call('sendMessage',chat_id=m['chat']['id'],text='На старте 500 виртуальных GRAM. Платежей и вывода нет. Промокод MINT.',reply_markup={'inline_keyboard':[[dict(text='Открыть приложение',web_app=dict(url=url))]]})
             except Exception as e:
@@ -232,6 +324,7 @@ async def index(req):
         'Cache-Control':'no-store','X-CaseMint-Revision':revision})
 app.router.add_get('/index.html',index)
 app.router.add_post('/api',api)
+app.router.add_post('/api/admin',admin_api)
 app.router.add_get('/',index)
 app.router.add_static('/',root)
 if __name__=='__main__':web.run_app(app,host=os.getenv('HOST','0.0.0.0'),port=int(os.getenv('PORT','8000')),access_log=None)

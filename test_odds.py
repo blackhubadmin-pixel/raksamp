@@ -36,8 +36,14 @@ print(len(server),'valid ordered pairs match')
 assert main.upgrade_bp(635,1058)==5700 and main.upgrade_bp(1058,1906)==5300
 assert main.upgrade_bp(1,100000)==1900
 assert main.upgrade_bp(999,1000)==7500
-assert main.upgrade_bp(1,100000,'high')==6000
-assert main.upgrade_bp(999,1000,'high')==7500
+for mode in main.RTP_MODES:
+    assert main.upgrade_bp(1,100000,mode)==1900
+    assert main.upgrade_bp(999,1000,mode)==7500
+for a in values:
+    for b in values:
+        if 0<a<b:
+            low,medium,high=(main.upgrade_bp(a,b,m) for m in main.RTP_MODES)
+            assert 1900<=low<=medium<=high<=7500
 assert all(1900<=p<=7500 for p in server)
 a,b=18,354
 bp=main.upgrade_bp(values[a],values[b])

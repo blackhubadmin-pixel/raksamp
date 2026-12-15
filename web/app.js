@@ -3,7 +3,7 @@ const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
 const view=$('#view'),home=$('#cases-page'),drawer=$('#drawer'),coin=$('.coin').outerHTML
 const titles={cases:'Кейсы',upgrade:'Апгрейд',craft:'Крафт',profile:'Профиль',inventory:'Инвентарь',catalog:'Каталог подарков',bonus:'Бонусы',friends:'Друзья',promo:'Промокоды',tasks:'Задания',leader:'Лидерборд',history:'История операций',admin:'Админ-панель'}
 const tabs=Object.keys(titles).slice(0,3)
-let isAdmin=false,adminPlayer=null,adminId=''
+let isAdmin=false,adminPlayer=null,adminId='',serverOffset=0,syncPending=false
 let S,C,G,today,username,page='cases',c,n=1,selected=[],target=20,busy=false,scroll=0,live=[],timer
 const auth=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||''
 let guest=''
@@ -69,12 +69,13 @@ async function request(op,extra={}){
  if(writing)pending(null)
  if(!response.ok)throw Error(r.error)
  S=r.state;today=r.today;username=r.name
+ if(Number.isFinite(r.serverTime))serverOffset=r.serverTime-Math.floor(Date.now()/1000)
  isAdmin=r.isAdmin===true
  const adminLink=$('#admin-link');if(adminLink)adminLink.hidden=!isAdmin
  if(r.cases){C=r.cases;G=r.gifts}
  if(r.cases)for(const card of all('.case[data-case]')){
   const entry=C.find(x=>x.key===card.dataset.case)
-  if(entry?.cost)card.querySelector('.price').innerHTML=coin+fmt(entry.cost)
+  if(entry?.cost)card.querySelector('.price').innerHTML=entry.category==='deposit'?'За пополнение '+coin+fmt(entry.cost):coin+fmt(entry.cost)
  }
  all('.top .amount,.drawer .amount').forEach(el=>el.textContent=fmt(S.balance))
  all('.uname').forEach(el=>el.textContent=username)
@@ -148,17 +149,29 @@ function reveal(){
   return '<div style="--j:'+j+'">'+figure(i)+'<span>'+(g.type==='GIFT'&&!g.picture?'':g.collection||g.name)+'</span>'+rb('sell:'+k,'Продать <b>'+coin+fmt(g.value)+'</b>','rsell')+'</div>'
  }).join('')+'</div></div>'
 }
+const depositCase=()=>c?.category==='deposit'
+const depositClaimed=()=>Boolean(S.depositClaims?.includes(c?.key))
+const depositEligible=()=>!depositClaimed()&&(S.maxTopup||0)>=c.cost
+const topupRemaining=()=>Math.max(0,(S.lastTopupAt||0)+3600-Math.floor(Date.now()/1000)-serverOffset)
+const topupTime=()=>{const t=topupRemaining();return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
+function depositModal(){
+ return modal('<h2>Виртуальное пополнение</h2>'+money(S.balance)+hint('Без оплаты и вывода. Одно пополнение до 500 TON каждые 60 минут.')+
+ '<input id="topup-amount" inputmode="decimal" value="500" aria-label="Сумма виртуального пополнения" style="width:100%;padding:12px;border-radius:10px;border:1px solid #ffffff24;background:#0b0d1c;color:inherit;font:inherit">'+
+ '<p class="hint" id="topup-clock">'+(topupRemaining()?'Следующее пополнение через '+topupTime():'Пополнение доступно')+'</p>'+
+ btn('credit','Пополнить виртуальный баланс','blue',topupRemaining()>0))
+}
 function openingLabel(){
+ if(depositCase())return depositClaimed()?'Уже открыт':depositEligible()?'Открыть бесплатно':'Пополните на '+fmt(c.cost)+' TON'
  return 'Открыть'+(n>1?' ×'+n:'')+' '+(c.cost?badge(c.cost*n):'бесплатно')
 }
 function casePage(){
  prizes=prizes.filter(k=>k in S.bag||G[S.lastOpen?.drops[k]]?.type==='TON')
  const sellable=prizes.filter(k=>Object.hasOwn(S.bag,k))
- const low=S.balance<c.cost*n
+ const low=depositCase()?!depositEligible():S.balance<c.cost*n
  return '<article class="rcase"><div class="rhero" style="--glow:'+c.color+'">'+(prizes.length?reveal():'<img class="cover" data-key="'+c.key+'" src="assets/'+c.key+'.webp" alt="'+c.name+'">')+'</div>'+
- '<div class="rctrl">'+(prizes.length?rb('again','Открыть ещё')+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
- rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low))+
- '<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div></div></article>'+
+ '<div class="rctrl">'+(prizes.length?(depositCase()?rb('again','Уже открыт','rdim',true):rb('again','Открыть ещё'))+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
+ rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low)+(depositCase()&&!depositClaimed()&&!depositEligible()?rb('deposit','Пополнить виртуальный баланс','rdim'):''))+
+ (depositCase()?hint(depositClaimed()?'Бонусный кейс уже получен':'Один раз за всё время после одного пополнения на '+fmt(c.cost)+' TON или больше.'):'<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div>')+'</div></article>'+
  '<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...c.pool].reverse().map(i=>card(i,'info:'+i)))
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
@@ -368,7 +381,7 @@ function adminBody(){
  return '<div class="admin-panel">'+panel(heading('Поиск пользователя')+'<label for="admin-id">Telegram ID</label><input id="admin-id" inputmode="numeric" autocomplete="off" placeholder="Например, 123456789" value="'+adminEsc(adminId)+'">'+btn('adminfind','Найти'))+
  (p?panel('<div class="admin-target"><strong>ID '+adminEsc(p.telegramId)+'</strong><small>Виртуальные средства и предметы</small></div>'+heading('Баланс')+'<div class="admin-balance">'+money(p.balance)+'</div><label for="admin-amount">Сумма в единицах баланса</label><input id="admin-amount" inputmode="decimal" placeholder="0,00"><div class="admin-actions">'+btn('adminadd','Выдать')+btn('adminsubtract','Списать','soft')+'</div>'+btn('adminclear','Обнулить баланс','soft'))+
  panel(heading('Выдать подарок')+'<label for="admin-model">Модель из каталога</label><input id="admin-filter" placeholder="Поиск по названию" autocomplete="off"><select id="admin-model" aria-label="Модель подарка">'+modelOptions+'</select>'+btn('admingift','Выдать подарок'))+
- panel(heading('Инвентарь · '+Object.keys(p.bag).length)+(items||hint('Подарков нет'))):hint('Введите ID пользователя, который уже открыл Mini App.'))+'</div>'
+ panel(heading('Инвентарь · '+Object.keys(p.bag).length)+btn('adminclearall','Удалить все подарки','soft',!Object.keys(p.bag).length)+(items||hint('Подарков нет'))):hint('Введите ID пользователя, который уже открыл Mini App.'))+'</div>'
 }
 async function runAdmin(a,arg){
  if(!isAdmin)throw Error('Нет доступа')
@@ -393,8 +406,9 @@ async function runAdmin(a,arg){
   if(raw==='')throw Error('Выберите подарок')
   extra.model=Number(raw);op='add_gift'
  }else if(a==='adminremove'){extra.item=arg;op='remove_gift'}
+ else if(a==='adminclearall'){op='clear_gifts'}
  else throw Error('Неизвестная операция')
- const label={add_balance:'Выдать '+fmt(extra.amount),subtract_balance:'Списать '+fmt(extra.amount),clear_balance:'Обнулить баланс',add_gift:'Выдать подарок',remove_gift:'Удалить подарок'}[op]
+ const label={add_balance:'Выдать '+fmt(extra.amount),subtract_balance:'Списать '+fmt(extra.amount),clear_balance:'Обнулить баланс',add_gift:'Выдать подарок',remove_gift:'Удалить подарок',clear_gifts:'Безвозвратно удалить все '+Object.keys(adminPlayer.bag).length+' подарков без компенсации'}[op]
  if(!window.confirm(label+' пользователю '+adminPlayer.telegramId+'?'))return
  try{
   adminPlayer=await adminRequest(op,extra)
@@ -494,7 +508,7 @@ async function run(action){
  case 'go':if(arg==='admin'&&!isAdmin)return toast('Нет доступа');return navigate(arg)
  case 'back':return history.back()
  case 'case':c=C.find(x=>x.key===arg);return navigate('case')
- case 'deposit':return modal('<h2>Виртуальный баланс</h2>'+money(S.balance)+hint('Только виртуальные GRAM. Без оплаты, переводов и вывода.')+btn('credit','Добавить 100 GRAM'))
+ case 'deposit':return depositModal()
  case 'info':return modal('<div class="won">'+tile(+arg)+'</div>'+hint(tiers[G[+arg].rarity])+btn('close','Понятно'))
  case 'item':return giftMenu(arg)
  case 'use':if(!G[S.bag[arg]].value)return toast('Выберите подарок с ненулевой ценой');navigate('upgrade');choose(arg);return render()
@@ -504,8 +518,8 @@ async function run(action){
  case 'allconfirmed':
   for(const slice=keys();slice.length;)await request('sell',{ids:slice.splice(0,100)})
   dialog.close();return render()
- case 'again':if(S.balance<c.cost*n)return toast('Недостаточно виртуальных GRAM');prizes=[];render();return run('open')
- case 'qty':prizes=[];n=+arg;return render()
+ case 'again':if(depositCase())return toast('Бонусный кейс можно открыть один раз');if(S.balance<c.cost*n)return toast('Недостаточно виртуальных GRAM');prizes=[];render();return run('open')
+ case 'qty':if(depositCase()&&+arg!==1)return;prizes=[];n=+arg;return render()
  case 'more':limit+=20;return render()
  case 'clear':
   if(arg==='bag'){selected=[];target=-1}else target=-1
@@ -537,7 +551,17 @@ async function run(action){
 
  const op=a==='play'?page:a==='instant'?'open':a
  const remaining=a==='sell'&&dialog.open&&$('.prizes')?all('.prizes .sell-one').map(el=>el.dataset.act.split(':')[1]).filter(k=>!arg.split(',').includes(k)):[]
- const payload=op==='open'?{n,key:c.key}:a==='play'?{ids:selected,target,...(op==='upgrade'?{chanceBp:+$('.rring').dataset.bp}:{})}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
+ let creditPayload={}
+ if(op==='credit'){
+  const raw=$('#topup-amount').value.trim().replace(',','.')
+  if(!/^\d{1,3}(?:\.\d{1,2})?$/.test(raw))throw Error('Введите сумму от 0,01 до 500 TON')
+  const [whole,fraction='']=raw.split('.')
+  const amount=Number(whole)*100+Number(fraction.padEnd(2,'0'))
+  if(amount<1||amount>50000)throw Error('Максимум 500 TON')
+  if(topupRemaining())throw Error('Следующее пополнение через '+topupTime())
+  creditPayload={amount}
+ }
+ const payload=op==='credit'?creditPayload:op==='open'?{n,key:c.key}:a==='play'?{ids:selected,target,...(op==='upgrade'?{chanceBp:+$('.rring').dataset.bp}:{})}:a==='sell'?{ids:arg.split(',')}:a==='promo'?{code:$('#code').value}:{}
  if(op==='upgrade'||op==='open'){
   const control=op==='upgrade'?$('.rplay button'):$('.rctrl [data-act="'+a+'"]')
   if(control){control.disabled=true;control.setAttribute('aria-busy','true');control.innerHTML='<i class="rwait" aria-label="Загрузка"></i>'}
@@ -588,6 +612,43 @@ document.addEventListener('click',async e=>{
 })
 const credits='<p class="sources">Изображения Telegram · спасибо @GiftChanges и @GiftChangesAPI</p>'
 home.insertAdjacentHTML('beforeend',credits)
+async function syncLive(){
+ if(!S||busy||syncPending||document.hidden)return
+ syncPending=true
+ const rev=S.rev
+ try{
+  const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth,guest,op:'sync'}),signal:AbortSignal.timeout(8000)})
+  if(!response.ok)return
+  const r=await response.json()
+  if(busy||S.rev!==rev||r.state.rev<rev)return
+  if(Number.isFinite(r.serverTime))serverOffset=r.serverTime-Math.floor(Date.now()/1000)
+  isAdmin=r.isAdmin===true;$('#admin-link').hidden=!isAdmin
+  if(r.state.rev===rev)return
+  const bagChanged=JSON.stringify(S.bag)!==JSON.stringify(r.state.bag)
+  S=r.state;today=r.today;username=r.name
+  all('.top .amount,.drawer .amount').forEach(el=>el.textContent=fmt(S.balance))
+  if(bagChanged){
+   selected=selected.filter(k=>Object.hasOwn(S.bag,k))
+   if(!selected.length)target=-1
+   prizes=prizes.filter(k=>Object.hasOwn(S.bag,k)||G[S.lastOpen?.drops[k]]?.type==='TON')
+  }
+  if(page==='admin'&&isAdmin)return // preserve administrator's inputs
+  if(dialog.open){
+   if(bagChanged&&!$('#topup-amount'))dialog.close()
+   else if($('#topup-amount')){
+    const balance=dialog.querySelector('.cash');if(balance)balance.innerHTML=coin+fmt(S.balance)
+   }
+  }
+  if(page!=='cases')render()
+ }catch{}finally{syncPending=false}
+}
+function updateTopupClock(){
+ const clock=$('#topup-clock')
+ if(!clock)return
+ const remaining=topupRemaining()
+ clock.textContent=remaining?'Следующее пополнение через '+topupTime():'Пополнение доступно'
+ const button=dialog.querySelector('[data-act="credit"]');if(button&&!busy)button.disabled=remaining>0
+}
 async function start(){
  let awaiting
  try{awaiting=sessionStorage.getItem('cm.pending')}catch{}
@@ -607,6 +668,10 @@ async function start(){
   for(const id of featured.slice(0,9))feed(id)
  }else for(let j=0;j<9;j++)feed()
  setInterval(()=>{if(!document.hidden&&!busy&&page==='cases')feed()},4700)
+ setInterval(syncLive,2000)
+ setInterval(updateTopupClock,1000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncLive()})
+ window.addEventListener('focus',syncLive)
  render()
 }
 start().catch(e=>{modal('<h2>Не удалось загрузить</h2><p></p><button class="btn blue" id="retry">Повторить</button>');$('dialog p').textContent=e.message;$('#retry').onclick=()=>location.reload()})

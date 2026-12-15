@@ -341,7 +341,7 @@ function listing(mode){
  const items=choices?G.map((g,i)=>[i,i]):keys().map(k=>[k,S.bag[k]])
  items.sort((a,b)=>byPrice(a[1],b[1]))
  const floor=mode==='target'&&selected.length?G[S.bag[selected[0]]].value:-1
- const list=items.filter(([k,i])=>G[i].value>floor)
+ const list=items.filter(([k,i])=>mode!=='target'||(G[i].type==='GIFT'&&(floor<0||upgradeEligible(floor,G[i].value))))
  const act=({target:'target',catalog:'info',inventory:'item',bag:'pick'})[mode]
  const rows=list.map(([k,i])=>tile(i,act+':'+k,'',mode==='target'?target===i:selected.includes(k)))
  return '<div class="shelf">'+filters()+grid(rows)+'<p id="none" '+(rows.length?'hidden':'')+'>Подходящих предметов нет</p></div>'
@@ -377,23 +377,31 @@ function giftMenu(k){
  btn('use:'+k,'В апгрейд')+btn('combine:'+k,'В крафт','violet')+btn('sell:'+k,'Продать за '+money(g.value),'soft'))
 }
 function choose(k){
- selected=[k];if(target<0||G[target].value<=G[S.bag[k]].value)target=-1;shelf='bag';limit=20
+ selected=[k];if(target<0||!upgradeEligible(G[S.bag[k]].value,G[target]?.value))target=-1;shelf='bag';limit=20
 }
 function desired(){
  const v=G[S.bag[selected[0]]]?.value||0
- return G.map((_,i)=>i).filter(i=>G[i].type==='GIFT'&&G[i].value>v).sort(byPrice)
+ return G.map((_,i)=>i).filter(i=>G[i].type==='GIFT'&&(!v||upgradeEligible(v,G[i].value))).sort(byPrice)
 }
 // Exact integer threshold mirrored by main.upgrade_bp and checked by the server.
-function upgradeBp(value,goal){
+function baseUpgradeBp(value,goal){
  if(!value||!(goal>value))return 0
- const raw=95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
- const base=Math.max(1900,Math.min(7500,raw)),span=5600
+ return 95*value>=goal ? 100*Math.floor((190*value+goal)/(2*goal)) : Math.max(1,Math.floor((19000*value+goal)/(2*goal)))
+}
+function upgradeEligible(value,goal){
+ const bp=baseUpgradeBp(value,goal)
+ return bp>=1900&&bp<=7500
+}
+function upgradeBp(value,goal){
+ const base=baseUpgradeBp(value,goal),span=5600
+ if(base<1900||base>7500)return 0
  if(rtp.upgrades==='low')return 1900+Math.floor(((base-1900)**2+span/2)/span)
  if(rtp.upgrades==='high')return 7500-Math.floor(((7500-base)**2+span/2)/span)
  return base
 }
 function upgrade(){
  const src=S.bag[selected[0]],v=G[src]?.value||0
+ if(v&&target>=0&&!upgradeEligible(v,G[target]?.value))target=-1
  const bp=upgradeBp(v,G[target]?.value),pct=bp/100
  const left=shelf==='bag',list=left?orderedBag():desired()
  const slot=(i,which)=>'<div class="rslot '+(G[i]?'rfilled':'')+'">'+
@@ -406,7 +414,7 @@ function upgrade(){
  '<div class="rtabs">'+['bag','target'].map((k,j)=>rb('shelf:'+k,j?'Желаемый подарок':'Ваш инвентарь',shelf===k?'ractive':'rdim')).join('')+'</div>'+
  '<section class="rstock"><div class="rrow">'+tag+'<small>'+Math.min(limit,list.length)+'</small></div>'+
  (left?'':'<div class="rmults">'+[2,3,5].map(x=>rb('factor:'+x,'×'+x,'rdim',!v)).join('')+rb('factor:mix',shuffleIcon,'rdim',!v)+'</div>')+
- (list.length?cards(list.slice(0,limit).map(k=>card(left?S.bag[k]:k,(left?'pick:':'target:')+k,'',left?selected.includes(k):target===k))):left?empty():hint('Нет подарков дороже выбранного'))+
+ (list.length?cards(list.slice(0,limit).map(k=>card(left?S.bag[k]:k,(left?'pick:':'target:')+k,'',left?selected.includes(k):target===k))):left?empty():hint('Нет подарков с базовым шансом от 19% до 75%'))+
  (list.length>limit?rb('more','Показать ещё','rdim'):'')+
  '<details><summary>Фильтры</summary>'+filters()+'</details><div id="none" hidden>Ничего не найдено</div></section>'
 }
@@ -706,6 +714,8 @@ async function run(action){
   render();return window.scrollTo({top:0,behavior:'smooth'})
  }
  case 'target':
+  if(!G[+arg]||G[+arg].type!=='GIFT')return
+  if(selected.length&&!upgradeEligible(G[S.bag[selected[0]]]?.value,G[+arg].value))return toast('Допустимый базовый шанс: 19–75%')
   target=+arg;render()
   if(selected.length)window.scrollTo({top:0,behavior:'smooth'})
   else {shelf='bag';render();toast('Выберите подарок из инвентаря')}

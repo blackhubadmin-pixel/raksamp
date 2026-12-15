@@ -243,7 +243,8 @@ function caseModeInfo(){
  const w=caseOdds[c.key]||c.weights
  const total=w.reduce((a,b)=>a+b,0)
  const expected=c.pool.reduce((a,i,j)=>a+G[i].value*w[j],0)/total
- return '<div class="rtp-notice">'+hint('Симуляция · Отдача кейсов: '+rtpLabels[rtp.cases])+hint('Средняя виртуальная стоимость результата: '+fmt(expected)+' TON. Не гарантия выигрыша.')+'</div>'
+ const rows=[...new Set(c.pool)].sort(byPrice).map(i=>'<div class="odds-row"><span>'+adminEsc(G[i].name)+'</span><b>'+caseProbability(i)+'</b></div>').join('')
+ return '<details class="case-odds-details"><summary>Условия и шансы · '+rtpLabels[rtp.cases]+'</summary>'+hint('Виртуальная симуляция. Средняя стоимость результата: '+fmt(expected)+' TON. Не гарантия выигрыша.')+'<div class="odds-list">'+rows+'</div></details>'
 }
 function casePage(){
  prizes=prizes.filter(k=>k in S.bag||G[S.lastOpen?.drops[k]]?.type==='TON')
@@ -253,7 +254,7 @@ function casePage(){
  '<div class="rctrl">'+(prizes.length?(depositCase()?rb('again','Уже открыт','rdim',true):rb('again','Открыть ещё'))+(sellable.length?rb('sell:'+sellable.join(','),(sellable.length>1?'Продать все':'Продать подарок')+badge(sumOf(sellable)),'ry sellGroup'):rb('qty:'+n,'Готово','ry sellGroup')):
  rb('open',openingLabel(),'',low)+rb('instant','Быстрое открытие','ry',low)+(depositCase()&&!depositClaimed()&&!depositEligible()?rb('deposit','Пополнить виртуальный баланс','rdim'):''))+
  (depositCase()?hint(depositClaimed()?'Бонусный кейс уже получен':'Один раз за всё время после одного пополнения на '+fmt(c.cost)+' TON или больше.'):'<div class="rqty">'+[1,2,3,4,5].map(x=>rb('qty:'+x,'×'+x,x===n?'':'rdim')).join('')+'</div>')+'</div></article>'+
- caseModeInfo()+'<div class="rhead">Содержимое <small>'+c.pool.length+'</small></div>'+cards([...new Set(c.pool)].sort(byPrice).map(i=>card(i,'info:'+i,'<small class="rtp-odds">'+caseProbability(i)+'</small>')))
+ caseModeInfo()+'<div class="rhead">Содержимое <small>'+new Set(c.pool).size+'</small></div>'+cards([...new Set(c.pool)].sort(byPrice).map(i=>card(i,'info:'+i)))
 }
 const pause=ms=>new Promise(r=>setTimeout(r,ms))
 // Vertical tracks. Position expressed in pitches remaining before the centreline.
@@ -395,7 +396,7 @@ function upgrade(){
  (G[i]?rb('clear:'+which,removeIcon,'rclear')+'<button data-act="slot:'+which+'">'+figure(i)+'<span>'+G[i].name+'</span>'+badge(G[i].value)+'</button>':
  '<button data-act="slot:'+which+'"><b>'+addIcon+'</b>Выберите подарок<br>из инвентаря'+(which==='target'?'<br>сервиса':'')+'</button>')+'</div>'
  const tag=left?'Ваш инвентарь':'Желаемый подарок'
- return '<div class="rtp-notice">'+hint('Симуляция · Отдача апгрейдов: '+rtpLabels[rtp.upgrades]+' · Показанный шанс действует на эту попытку.')+'</div><section class="rmachine"><div class="rring" data-bp="'+bp+'" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle">'+pointer+'</div><div class="rlabel">'+String(pct).replace('.',',')+'<small>%</small><span>ШАНС</span></div></div>'+
+ return '<details class="case-odds-details"><summary>Условия апгрейда · '+rtpLabels[rtp.upgrades]+'</summary>'+hint('Виртуальная симуляция. Показанный шанс действует на эту попытку.')+'</details><section class="rmachine"><div class="rring" data-bp="'+bp+'" data-pct="'+pct+'" style="--pct:'+pct+'%"><div class="rneedle">'+pointer+'</div><div class="rlabel">'+String(pct).replace('.',',')+'<small>%</small><span>ШАНС</span></div></div>'+
  '<div class="rplay">'+rb('play','Начать апгрейд','',!bp)+rb('fast',bolt,S.fast?'ry':'rdim')+'</div></section>'+
  '<div class="rslots">'+slot(src,'bag')+slot(target,'target')+'</div>'+
  '<div class="rtabs">'+['bag','target'].map((k,j)=>rb('shelf:'+k,j?'Желаемый подарок':'Ваш инвентарь',shelf===k?'ractive':'rdim')).join('')+'</div>'+

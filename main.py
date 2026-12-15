@@ -31,6 +31,8 @@ db.execute('CREATE TABLE IF NOT EXISTS players (uid TEXT PRIMARY KEY, data TEXT 
 db.execute('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, granted_by TEXT NOT NULL)')
 db.execute('CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL)')
 db.execute('CREATE TABLE IF NOT EXISTS bot_menus (chat_id TEXT PRIMARY KEY, message_id INTEGER NOT NULL)')
+db.execute('CREATE TABLE IF NOT EXISTS live_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, model INTEGER NOT NULL, value INTEGER NOT NULL, kind TEXT NOT NULL)')
+db.execute('CREATE INDEX IF NOT EXISTS live_events_day ON live_events(at)')
 db.commit()
 owners={x.strip() for x in os.getenv('OWNER_IDS','').split(',') if re.fullmatch('[1-9][0-9]{0,15}',x.strip())}
 
@@ -62,7 +64,7 @@ def fresh():
     return dict(balance=50000,bag={},log=[],opens=0,sales=0,points=0,claimed=[],day='',friends=0,fast=False,rev=0)
 
 TOPUP_LIMIT=50000  # virtual currency in hundredths
-TOPUP_COOLDOWN=3600
+TOPUP_COOLDOWN=10800
 
 def topup(s,amount,now=None):
     now=int(time.time()) if now is None else now
@@ -72,6 +74,25 @@ def topup(s,amount,now=None):
     s['balance']+=amount
     s['lastTopupAt']=now
     s['maxTopup']=max(s.get('maxTopup',0),amount)
+
+def publish_live(s,op,won,now=None):
+    if op not in ('open','upgrade','craft') or not won:
+        return
+    now=int(time.time()) if now is None else now
+    models=s['lastOpen']['drops'] if op=='open' else s['bag']
+    db.executemany('INSERT INTO live_events(at,model,value,kind) VALUES (?,?,?,?)',
+                   [(now,models[k],gifts[models[k]]['value'],op) for k in won])
+    # Keep today's results for TOP DAY and the latest history for quiet periods.
+    db.execute('DELETE FROM live_events WHERE at<? AND id < (SELECT COALESCE(MAX(id),0)-1000 FROM live_events)',(now//86400*86400,))
+
+def live_snapshot(now=None):
+    now=int(time.time()) if now is None else now
+    fields='id,at,model,value,kind'
+    def event(row):
+        return dict(zip(('id','at','model','value','kind'),row)) if row else None
+    recent=[event(r) for r in db.execute('SELECT '+fields+' FROM live_events ORDER BY id DESC LIMIT 9')]
+    best=event(db.execute('SELECT '+fields+' FROM live_events WHERE at>=? ORDER BY value DESC,id DESC LIMIT 1',(now//86400*86400,)).fetchone())
+    return dict(recent=recent,top=best,day=now//86400)
 
 def claim_deposit_case(s,c,n):
     check(n==1,'Бонусный кейс можно открыть только один раз')
@@ -219,9 +240,12 @@ async def api(req):
                 else:
                     check(type(d['rev'])==int and d['rev']==s['rev'],'Данные изменились. Обновите страницу')
                     out['won']=change(s,d)
+                    publish_live(s,d['op'],out['won'])
                     s['rev']+=1
                     s['lastAction']=dict(id=opid,op=d['op'],won=out['won']) if opid else {}
                     db.execute('INSERT OR REPLACE INTO players VALUES (?,?)',(uid,json.dumps(s,ensure_ascii=False)))
+            out['live']=live_snapshot()
+            out['topupCooldown']=TOPUP_COOLDOWN
         return web.json_response(out,headers={'Cache-Control':'no-store'})
     except (ValueError,TypeError,KeyError,AttributeError,IndexError) as e:
         return web.json_response({'error':str(e) if type(e)==ValueError else 'Ошибка запроса'},status=400)
@@ -345,7 +369,7 @@ async def bot():
                                     answer=f'Виртуальный баланс: {value/100:.2f} TON'
                                 else: answer='Сначала откройте приложение.'
                             elif data=='menu:help':
-                                answer='Откройте IlonMint. Все средства и подарки виртуальные. Пополнение до 500 TON раз в час.'
+                                answer='Откройте IlonMint. Все средства и подарки виртуальные. Пополнение до 500 виртуальных TON раз в три часа.'
                         await call('answerCallbackQuery',callback_query_id=callback['id'],text=answer,show_alert=True)
                         continue
                     m=event.get('message',{})

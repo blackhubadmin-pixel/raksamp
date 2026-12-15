@@ -19,13 +19,39 @@ function telegram(event,data={}){
  else if(window.external?.notify) window.external.notify(JSON.stringify(obj))
  else if(parent!==window)parent.postMessage(JSON.stringify(obj),'https://web.telegram.org')
 }
-// Keep Telegram's native expanded header (close and overflow menu).
+// Telegram owns the floating back/close, minimize and overflow controls.
+function updateTelegramInsets(){
+ const root=document.documentElement
+ const fullscreen=Boolean(tg?.isFullscreen)
+ root.classList.toggle('tg-fullscreen',fullscreen)
+ for(const edge of ['top','right','bottom','left']){
+  const safe=Math.max(0,Number(tg?.safeAreaInset?.[edge])||0)
+  const content=Math.max(0,Number(tg?.contentSafeAreaInset?.[edge])||0)
+  root.style.setProperty('--mini-'+edge,fullscreen?(safe+content)+'px':'0px')
+ }
+}
+function updateNativeBack(){
+ if(!tg||!auth)return
+ try{
+  if(page!=='cases'||!drawer.hidden||dialog.open)tg.BackButton.show()
+  else tg.BackButton.hide()
+ }catch{}
+}
 if(tg&&auth){
  try{tg.ready();tg.expand()}catch{}
- try{if(tg.isVersionAtLeast('8.0')&&tg.isFullscreen)tg.exitFullscreen()}catch{}
  try{tg.setHeaderColor(tg.isVersionAtLeast('6.9')?'#111428':'bg_color')}catch{}
  try{tg.setBackgroundColor('#070914')}catch{}
  try{tg.BackButton.hide()}catch{}
+ if(tg.isVersionAtLeast('8.0')){
+  for(const name of ['fullscreenChanged','safeAreaChanged','contentSafeAreaChanged','viewportChanged','fullscreenFailed']){
+   try{tg.onEvent(name,updateTelegramInsets)}catch{}
+  }
+  updateTelegramInsets()
+  // Ask only once; if the user later exits fullscreen, respect that choice.
+  if(['android','android_x','ios'].includes(tg.platform)&&!tg.isFullscreen){
+   try{tg.requestFullscreen()}catch{}
+  }
+ }
 }else if(auth){
  telegram('web_app_ready')
  telegram('web_app_expand')
@@ -73,9 +99,18 @@ function toast(t){
 }
 document.body.insertAdjacentHTML('beforeend','<dialog></dialog><div id="msg" hidden></div>')
 const dialog=$('dialog')
+if(tg&&auth){
+ try{tg.BackButton.onClick(()=>{
+  if(dialog.open){dialog.close();updateNativeBack();return}
+  if(!drawer.hidden){closeDrawer();return}
+  if(page!=='cases')history.back()
+ })}catch{}
+ dialog.addEventListener('close',updateNativeBack)
+}
 function modal(x){
  dialog.innerHTML='<button data-act="close" class="cross" aria-label="Закрыть">×</button>'+x
  if(!dialog.open)dialog.showModal()
+ updateNativeBack()
 }
 function pending(id){
  try{if(id)sessionStorage.setItem('cm.pending',id);else sessionStorage.removeItem('cm.pending')}catch{}
@@ -135,7 +170,7 @@ function updateLiveFeed(snapshot){
  box.innerHTML=(snapshot.top?card(snapshot.top,true):'')+'<div class="events">'+snapshot.recent.map(e=>card(e)).join('')+'</div>'
  const events=box.querySelector('.events');if(events&&oldScroll)events.scrollLeft=oldScroll
 }
-function closeDrawer(){drawer.hidden=true;document.body.classList.remove('drawer-open');$('#open-menu').setAttribute('aria-expanded','false')}
+function closeDrawer(){drawer.hidden=true;document.body.classList.remove('drawer-open');$('#open-menu').setAttribute('aria-expanded','false');updateNativeBack()}
 let generation=0
 function navigate(p,back=false){
  generation++
@@ -537,6 +572,7 @@ function body(){
  }
 }
 function render(){
+ updateNativeBack()
  document.body.classList.toggle('recorded',['case','upgrade','inventory'].includes(page))
  view.dataset.page=page;view.classList.toggle('detail',page==='case');home.hidden=page!=='cases';view.hidden=!home.hidden
  all('.tab').forEach((el,i)=>el.classList.toggle('active',tabs[i]===page||i===0&&page==='case'))
@@ -589,7 +625,7 @@ async function run(action){
  const [a,arg]=action.split(':')
  if(a.startsWith('admin'))return runAdmin(a,arg)
  switch(a){
- case 'menu':drawer.hidden=false;document.body.classList.add('drawer-open');$('#open-menu').setAttribute('aria-expanded','true');return
+ case 'menu':drawer.hidden=false;document.body.classList.add('drawer-open');$('#open-menu').setAttribute('aria-expanded','true');updateNativeBack();return
  case 'hide':return closeDrawer()
  case 'close':
   return dialog.close()

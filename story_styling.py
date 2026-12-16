@@ -207,7 +207,7 @@ class StylingDrive:
         self.pending = True
         return point(self.index)
 
-    def tick(self, api, session, icons, frozen, npc_busy, now):
+    def tick(self, api, session, icons, frozen, npc_busy, now, *, driver_matches=True):
         if self.error:
             return "styling_failed", self.error
         if not api.is_connected():
@@ -274,6 +274,8 @@ class StylingDrive:
             return "styling_arrived", "сервер сохранил прогресс; ожидается загрузка гаража"
         if api.getbotsyncstate() != "vehicle" or frozen is True or npc_busy:
             return "styling_wait", "ожидается управление автомобилем"
+        if not driver_matches:
+            return "styling_wait_car", "ожидается та же машина, что была оставлена у 24/7"
         pos = api.getbotposition()
         moving = api.getbottargetposition() is not None
         # The target is stable while a movement request is in flight.

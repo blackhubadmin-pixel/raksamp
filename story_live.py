@@ -121,37 +121,79 @@ def return_car_task(task):
     return norm(task) in ("сесть в автомобиль", "сядьте в автомобиль")
 
 
-def return_car_candidate(task, vehicles, position, icons, assigned_id=None):
-    """Match the current quest GPS marker to the previously rented car.
-    Never select unrelated traffic when the marker or vehicle is ambiguous."""
+def return_car_candidate(task, vehicles, position, assigned_id):
+    """Use only the car the bot drove to the shop, not a GPS guess."""
     import math
+
     def valid(p):
         return isinstance(p, (list, tuple)) and len(p) == 3 and all(
             type(v) in (int, float) and math.isfinite(v) for v in p)
+
     if (not return_car_task(task) or not valid(position)
-            or not isinstance(vehicles, dict) or not isinstance(icons, dict)):
+            or not isinstance(vehicles, dict) or type(assigned_id) is not int
+            or not 0 < assigned_id < 65535):
         return None
-    markers = {tuple(m["position"]) for m in icons.values()
-               if isinstance(m, dict) and m.get("type") == 85 and m.get("style") == 0
-               and valid(m.get("position")) and math.dist(position, m["position"]) <= 40
-               and abs(position[2] - m["position"][2]) <= 4}
-    if len(markers) != 1:
+    car = vehicles.get(assigned_id)
+    if not isinstance(car, dict):
         return None
-    marker = next(iter(markers))
-    candidates = []
-    for vid, car in vehicles.items():
-        if type(vid) is not int or not 0 < vid < 65535 or not isinstance(car, dict):
-            continue
-        p = tuple(car.get(k) for k in ("x", "y", "z"))
-        if (valid(p) and math.dist(p, marker) <= 8 and math.dist(p, position) <= 40
-                and abs(p[2] - marker[2]) <= 4):
-            candidates.append((vid, p))
-    if assigned_id is not None:
-        matches = [item for item in candidates if item[0] == assigned_id]
-        if len(matches) == 1:
-            return matches[0]
+    point = tuple(car.get(k) for k in ("x", "y", "z"))
+    if not valid(point) or math.dist(position, point) > 40 or abs(position[2] - point[2]) > 4:
         return None
-    return candidates[0] if len(candidates) == 1 else None
+    return assigned_id, point
+
+
+class ReturnCar:
+    """Bounded approach and boarding while the server's return quest is active."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.walk_attempts = 0
+        self.entry_attempts = 0
+        self.next_walk = 0.0
+        self.next_entry = 0.0
+        self.dispatched = False
+
+    def step(self, api, task, assigned_id, now):
+        import math
+
+        if not return_car_task(task):
+            return "car_wait_quest", "нет задания на возвращение к машине"
+        if not assigned_id:
+            return "car_wait_assignment", "не сохранён ID машины, из которой вышел бот"
+        if api.getbotinterior() != 0:
+            return "car_wait_outside", "ожидается выход из интерьера 24/7"
+        sync = api.getbotsyncstate()
+        if sync == "vehicle":
+            if self.dispatched and now >= self.next_entry + 5.0:
+                return "car_wait_server_task", "синхронизация водителя включена, но задание ещё не сменилось"
+            return "car_wait_server_task", "ожидается задание сервера на стайлинг-центр"
+        if sync != "onfoot":
+            return "car_wait_sync", "ожидается пешая синхронизация"
+        if self.entry_attempts and now < self.next_entry:
+            return "car_entry_requested", "ожидается результат запроса посадки"
+        position = api.getbotposition()
+        candidate = return_car_candidate(task, api.getallvehicles(), position, assigned_id)
+        if candidate is None:
+            return "car_wait_assignment", f"машина ID {assigned_id} не видна в пределах 40 м на том же уровне"
+        if api.getbottargetposition() is not None:
+            return "car_walk_started", f"подход к машине ID {assigned_id}"
+        vid, point = candidate
+        if math.dist(position, point) > 5:
+            if self.walk_attempts >= 3:
+                return "car_walk_failed", f"не удалось подойти к машине ID {vid} за три попытки"
+            if now >= self.next_walk:
+                self.walk_attempts += 1
+                self.next_walk = now + 2.5
+                api.MoveToCoord(*point, mode="walk", completion_distance=1.5, stop_on_dialog=True)
+            return "car_walk_started", f"подход к машине ID {vid}"
+        if self.entry_attempts >= 2:
+            return "car_entry_failed", f"посадка в машину ID {vid} не подтвердилась за две попытки"
+        self.entry_attempts += 1
+        self.next_entry = now + 5.0
+        self.dispatched = bool(api.setbotvehicle(vid, seat_id=0))
+        result = "запрос отправлен" if self.dispatched else "API отклонил запрос"
+        return "car_entry_requested", f"посадка ID {vid}: {result} ({self.entry_attempts}/2)"
 
 
 VEHICLE_HINT_ID = 21

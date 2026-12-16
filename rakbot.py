@@ -1453,6 +1453,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
     live_action_attempts = set()
     rental_answered = None
     assigned_slava_car = {"id": None}
+    return_car_flow = story_live.ReturnCar()
+    return_car_detail = ""
     first_shop_drive = story_route.FirstShopDrive()
     first_shop_entry = story_route.FirstShopEntry()
     medkit_flow = story_medkit.FirstShop()
@@ -1853,7 +1855,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_seen, tutorial_quest_active, tutorial_task
         nonlocal tutorial_walk_attempted, tutorial_walk_state, live_food_action
         nonlocal tutorial_interaction_attempted, tutorial_last_point, tutorial_npc_answered, return_wait_reason
-        nonlocal kiosk_hint_attempts, kiosk_hint_next_at, rental_answered
+        nonlocal kiosk_hint_attempts, kiosk_hint_next_at, rental_answered, return_car_detail
         set_screen("Задание", text)
         with lock:
             task = clean(text)
@@ -1869,6 +1871,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 tutorial_walk_state = "waiting_checkpoint"
                 return_wait_reason = None
                 if tutorial_test:
+                    return_car_flow.reset()
+                    return_car_detail = ""
                     same_shop = ((story_route.first_shop_task(tutorial_task) or story_route.first_shop_entry_task(tutorial_task))
                                  and (story_route.first_shop_task(task) or story_route.first_shop_entry_task(task)))
                     if not same_shop:
@@ -2180,7 +2184,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     unknown_ui.append(f"Интерфейс {interface_id}: " + " | ".join(values)[:1800])
 
     def run_story_live(api, auth_state):
-        nonlocal tutorial_walk_attempted, tutorial_walk_state, rental_answered
+        nonlocal tutorial_walk_attempted, tutorial_walk_state, rental_answered, return_car_detail
         if not tutorial_test or auth_state not in ("authenticated", "submitted") or is_stopping():
             return False
         with lock:
@@ -2189,8 +2193,12 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             if styling_drive.active:
                 tutorial_walk_attempted = True
                 try:
+                    assigned_id = assigned_slava_car["id"]
+                    driver_matches = (assigned_id is None or
+                                      bot.session.players.bot.get_current_vehicle_id() == assigned_id)
                     state, detail = styling_drive.tick(api, bot.session, map_icons, frozen,
-                                                       bool(tutorial_npc or npc_keys), time.monotonic())
+                                                       bool(tutorial_npc or npc_keys), time.monotonic(),
+                                                       driver_matches=driver_matches)
                     if tutorial_walk_state != state or styling_drive.last_detail != detail:
                         tutorial_walk_state = state
                         styling_drive.last_detail = detail
@@ -2290,11 +2298,16 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                             return True
                         if not first_shop_entry.exit_sent:
                             first_shop_entry.exit_sent = True
+                            # The exit API clears the current vehicle immediately.
+                            parked_id = bot.session.players.bot.get_current_vehicle_id()
                             if not api.setbotvehicle(0):
                                 first_shop_entry.failed = "exit_rejected"
                                 entry_state("shop_entry_failed", "API отказал в выходе из автомобиля")
                             else:
                                 first_shop_entry.exit_at = time.monotonic()
+                                if type(parked_id) is int and 0 < parked_id < 65535:
+                                    assigned_slava_car["id"] = parked_id
+                                    record_test_event("shop_parked_vehicle", vehicle_id=parked_id)
                                 entry_state("shop_entry_exit", "запрошен выход из автомобиля")
                         return True
                     if api.getbotsyncstate() != "onfoot":
@@ -2492,6 +2505,28 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     tutorial_walk_state = ("car_hint_failed" if vehicle_hint["attempts"] >= 3
                                            and now >= vehicle_hint["next_at"] else "car_hint_wait")
                     return True
+            if return_car:
+                tutorial_walk_attempted = True
+                if tutorial_npc or npc_keys or frozen is True:
+                    state, detail = "car_wait_controls", "ожидается доступное управление персонажем"
+                else:
+                    dialog = api.GetDialog()
+                    answered_shop = (medkit_flow.buy_sent and medkit_flow.buy_dialog is not None
+                                     and dialog == medkit_flow.buy_dialog)
+                    if not slava_dialog_allows_interaction(dialog) and not answered_shop:
+                        state, detail = "car_wait_dialog", "предыдущий диалог ещё открыт"
+                    else:
+                        try:
+                            state, detail = return_car_flow.step(
+                                api, tutorial_task, assigned_slava_car["id"], time.monotonic())
+                        except Exception as exc:
+                            state, detail = "car_entry_failed", "ошибка " + type(exc).__name__
+                if tutorial_walk_state != state or return_car_detail != detail:
+                    tutorial_walk_state, return_car_detail = state, detail
+                    tutorial_trace.append("Ласточка: " + detail)
+                    record_test_event("return_car", state=state, detail=detail,
+                                      vehicle_id=assigned_slava_car["id"])
+                return True
             if car_task:
                 def car_wait(state, reason):
                     nonlocal tutorial_walk_attempted, tutorial_walk_state
@@ -2512,10 +2547,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                     car_wait("car_wait_unfreeze", "персонаж заморожен сервером")
                     return True
                 dialog = api.GetDialog()
-                answered_shop = (return_car and medkit_flow.buy_sent
-                                 and medkit_flow.buy_dialog is not None
-                                 and dialog == medkit_flow.buy_dialog)
-                if not slava_dialog_allows_interaction(dialog) and not answered_shop and not story_live.answered_transport_dialog(
+                if not slava_dialog_allows_interaction(dialog) and not story_live.answered_transport_dialog(
                         tutorial_task, dialog, rental_answered):
                     car_wait("car_wait_dialog", "предыдущий диалог ещё открыт; ID " + str(dialog.get("dialog_id") if isinstance(dialog, dict) else None))
                     return True
@@ -2523,36 +2555,10 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                 try:
                     position = api.getbotposition()
                     vehicles = api.getallvehicles()
-                    candidate = (story_live.return_car_candidate(tutorial_task, vehicles, position, map_icons,
-                                                               assigned_slava_car["id"])
-                                 if return_car else story_live.slava_car_candidate(tutorial_task, vehicles, position))
+                    candidate = story_live.slava_car_candidate(tutorial_task, vehicles, position)
                     if candidate is None:
-                        reason = ("ожидается ранее арендованная машина у GPS-метки; " if return_car
-                                  else "нет однозначной машины в радиусе 40 м; ")
-                        if return_car and tutorial_walk_state != "car_wait_assignment":
-                            # Diagnostic only: do not relax identity or distance checks.
-                            def valid_diag_point(p):
-                                return isinstance(p, (tuple, list)) and len(p) == 3 and all(
-                                    type(v) in (int, float) and math.isfinite(v) for v in p)
-                            def diag_dist(a, b):
-                                return round(math.dist(a, b), 1) if valid_diag_point(a) and valid_diag_point(b) else None
-                            markers = [m["position"] for m in map_icons.values()
-                                       if isinstance(m, dict) and m.get("type") == 85
-                                       and m.get("style") == 0 and valid_diag_point(m.get("position"))]
-                            cars = []
-                            for cid, car in list(vehicles.items())[:5]:
-                                p = tuple(car.get(k) for k in ("x", "y", "z")) if isinstance(car, dict) else None
-                                cars.append({"id": cid, "position": p,
-                                             "bot_m": diag_dist(position, p),
-                                             "gps_m": [diag_dist(p, m) for m in markers[:5]],
-                                             "gps_dz": [round(abs(p[2] - m[2]), 1) for m in markers[:5]]
-                                                       if valid_diag_point(p) else [],
-                                             "id_match": assigned_slava_car["id"] in (None, cid)})
-                            tutorial_trace.append(
-                                f"Ласточка: диагностика ID аренды={assigned_slava_car['id']}; бот={position}; "
-                                f"GPS={markers[:5]}; до GPS={[diag_dist(position, m) for m in markers[:5]]}; "
-                                f"авто={cars}")
-                        car_wait("car_wait_assignment", reason + "всего в stream: " + str(len(vehicles)))
+                        car_wait("car_wait_assignment", "нет однозначной машины в радиусе 40 м; "
+                                 "всего в stream: " + str(len(vehicles)))
                         return True
                     vid, point = candidate
                     if api.getbottargetposition() is not None:
@@ -2569,8 +2575,6 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
                         sent = bool(api.setbotvehicle(vid, seat_id=0))
                         if not sent:
                             tutorial_walk_state = "car_entry_failed"
-                        else:
-                            assigned_slava_car["id"] = vid
                         tutorial_trace.append(f"Ласточка: посадка ID {vid}; " +
                                               ("запрос отправлен, ждём новое задание" if sent else "API отказал"))
                         record_test_event("car_entry", vehicle_id=vid, dispatched=sent)
@@ -2784,7 +2788,7 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
         nonlocal tutorial_skip_attempts, tutorial_skip_last_at
         nonlocal tutorial_confirmation_attempted, tutorial_confirmation_sent
         nonlocal tutorial_task, tutorial_walk_attempted, tutorial_walk_state
-        nonlocal tutorial_interaction_attempted, rental_answered
+        nonlocal tutorial_interaction_attempted, rental_answered, return_car_detail
         nonlocal tutorial_last_point, tutorial_npc, tutorial_npc_answered, slava_previous_point, return_wait_reason
         nonlocal kiosk_hint_attempts, kiosk_hint_next_at
         nonlocal frozen, checkpoint, inventory, character, control_result, players_view
@@ -2817,6 +2821,8 @@ def worker(profile, mode, tutorial=False, tutorial_test=False, *,
             slava_previous_point = return_wait_reason = None
             rental_answered = None
             assigned_slava_car["id"] = None
+            return_car_flow.reset()
+            return_car_detail = ""
             first_shop_drive.reset()
             first_shop_entry.reset()
             medkit_flow.reset()

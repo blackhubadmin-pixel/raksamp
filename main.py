@@ -208,6 +208,7 @@ def change(s,d,player_uid=None):
             claim_deposit_case(s,c,n)
         else:
             check(s['balance']>=n*c['cost'],'Недостаточно виртуальных GRAM')
+            s['balance']-=n*c['cost']
         # Keep the ordered receipt separate from inventory. Only real item IDs can be sold.
         drops={}
         for _ in range(n):

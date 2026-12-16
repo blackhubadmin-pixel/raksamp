@@ -66,6 +66,11 @@ class TestDemo(AioHTTPTestCase):
             await post(dict(guest=g,op='credit',amount=1,rev=s['rev']),400)
         with patch.object(main.time,'time',return_value=now+10800):
             s=(await post(dict(guest=g,op='credit',amount=50000,rev=s['rev'])))['state']
+        # Fund the isolated fixture so every case can be exercised independently of random payouts.
+        s['balance']=sum(c['cost']*5 for c in main.cases)+150000
+        uid='g'+__import__('hashlib').sha256(g.encode()).hexdigest()
+        with main.db:
+            main.db.execute('UPDATE players SET data=? WHERE uid=?',(json.dumps(s),uid))
         for c in main.cases:
             if main.free_case(c):
                 for mode in main.RTP_MODES:
@@ -90,7 +95,7 @@ class TestDemo(AioHTTPTestCase):
                     credited+=main.gifts[idx]['value']
                     self.assertNotIn(key,s['bag'])
                 else:self.assertEqual(s['bag'][key],idx)
-            self.assertEqual(s['balance'],before+credited)
+            self.assertEqual(s['balance'],before+credited-(0 if main.free_case(c) else n*c['cost']))
         await post(d,400)
         from unittest.mock import patch
         op=dict(guest=g,op='open',key='TRASH',n=3,rev=s['rev'],operationId=secrets.token_hex(16))
@@ -105,7 +110,7 @@ class TestDemo(AioHTTPTestCase):
         self.assertEqual([e['model'] for e in shared['recent'][:3]],[0,6,0])
         self.assertNotIn('uid',shared['recent'][0])
         self.assertNotIn('name',shared['recent'][0])
-        self.assertEqual(one['state']['balance'],s['balance']+2*main.gifts[0]['value'])
+        self.assertEqual(one['state']['balance'],s['balance']-3*next(c['cost'] for c in main.cases if c['key']=='TRASH')+2*main.gifts[0]['value'])
         self.assertEqual(len(one['state']['bag']),len(s['bag'])+1)
         s=one['state']
         await post(dict(guest=g,op='sell',ids=one['won'][:1],rev=s['rev']),400)
